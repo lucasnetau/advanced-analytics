@@ -1,0 +1,150 @@
+<?php declare(strict_types=1);
+
+/*
+ * This file is part of the Advanced Analytics Package.
+ *
+ * (c) James Lucas <james@lucas.net.au>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+
+namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
+
+use EdgeTelemetrics\AdvancedAnalytics\FeatureCalculator;
+use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
+use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
+use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
+use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
+use function abs;
+use function array_slice;
+use function array_sum;
+use function count;
+use function max;
+use function min;
+use function round;
+
+/**
+ * Spike detector — detects abrupt spikes via Z-score on local buffer.
+ *
+ * Uses a two-phase approach: flags potential spikes, then confirms on reversion.
+ * Maintains a circular buffer and pending spike state.
+ */
+class SpikeDetector implements DetectorInterface
+{
+    const int BUFFER_SIZE = 10;
+    const float DEFAULT_SPIKE_THRESHOLD = 3.0;
+    const float DEFAULT_DERIVATIVE_THRESHOLD = 0.05;
+
+    protected float $spikeThreshold;
+    protected float $derivativeThreshold;
+    protected array $buffer = [];
+    protected ?array $pendingSpike = null;
+
+    public function __construct(float $spikeThreshold = self::DEFAULT_SPIKE_THRESHOLD, float $derivativeThreshold = self::DEFAULT_DERIVATIVE_THRESHOLD)
+    {
+        $this->spikeThreshold = $spikeThreshold;
+        $this->derivativeThreshold = $derivativeThreshold;
+    }
+
+    public static function requires(): array
+    {
+        return [Feature::RAW, Feature::DERIVATIVE];
+    }
+
+    public function process(FeatureVector $features): array
+    {
+        $raw = $features->getValue(Feature::RAW);
+        if ($raw === null) {
+            return [];
+        }
+
+        $this->buffer[] = (float)$raw;
+        if (count($this->buffer) > self::BUFFER_SIZE) {
+            $this->buffer = array_slice($this->buffer, -self::BUFFER_SIZE);
+        }
+
+        return $this->evaluate($features);
+    }
+
+    public function evaluate(FeatureVector $features): array
+    {
+        $raw = $features->getValue(Feature::RAW);
+        $derivative = $features->getValue(Feature::DERIVATIVE);
+
+        if ($raw === null) {
+            return [];
+        }
+
+        $raw = (float)$raw;
+        $derivative = $derivative !== null ? (float)$derivative : 0.0;
+        $results = [];
+        $datetime = $features->getDatetime();
+
+        // Confirm pending spike
+        if ($this->pendingSpike !== null) {
+            $pending = $this->pendingSpike;
+            $this->pendingSpike = null;
+
+            $pendingValue = $pending['value'];
+            $pendingMean = $pending['mean'];
+            $direction = $pending['direction'];
+
+            $movedBack = $direction > 0 ? $raw < $pendingValue : $raw > $pendingValue;
+            $nearMean = abs($raw - $pendingMean) < abs($pendingValue - $pendingMean) * 0.7;
+
+            if ($movedBack && $nearMean) {
+                $excess = abs($pendingValue - $pendingMean) / max(FeatureCalculator::calculateStdDev($this->buffer, 6) ?? 0.0, 0.001);
+                $results[] = new AnalyticalFinding(
+                    detector: 'spike',
+                    finding: $direction > 0 ? 'positive_spike' : 'negative_spike',
+                    state: FindingState::PENDING, certainty: 1.0,
+                    strength: min(1.0, (float)round($excess / 10.0, 2)),
+                    evidence: [new Evidence(Feature::RAW, $pendingValue, $pendingMean, $pendingMean + $direction * abs($pendingValue - $pendingMean))],
+                    severity: $excess > 5.0 ? 2 : 1,
+                    datetime: $pending['datetime'], conditionActive: true,
+                );
+            }
+        }
+
+        // Check if current value is a potential spike
+        if (count($this->buffer) >= self::BUFFER_SIZE) {
+            $prevBuffer = array_slice($this->buffer, 0, -1);
+            $prevMean = array_sum($prevBuffer) / count($prevBuffer);
+            $stdDev = FeatureCalculator::calculateStdDev($this->buffer, 6) ?? 0.0;
+
+            if ($stdDev > 0) {
+                $deviation = ($raw - $prevMean) / $stdDev;
+
+                if (abs($deviation) >= $this->spikeThreshold) {
+                    $expectedDir = $deviation > 0 ? 1 : -1;
+                    $derivativeMatches = ($derivative > 0 && $expectedDir > 0) || ($derivative < 0 && $expectedDir < 0);
+
+                    if ($derivativeMatches || abs($derivative) > $this->derivativeThreshold) {
+                        $this->pendingSpike = [
+                            'direction' => $expectedDir,
+                            'value' => $raw,
+                            'mean' => $prevMean,
+                            'datetime' => $datetime,
+                        ];
+                    }
+                }
+            }
+        }
+
+        return $results;
+    }
+
+    public function getState(): array
+    {
+        return ['buffer' => $this->buffer, 'pendingSpike' => $this->pendingSpike];
+    }
+
+    public function restoreState(array $state): void
+    {
+        $this->buffer = $state['buffer'] ?? [];
+        $this->pendingSpike = $state['pendingSpike'] ?? null;
+    }
+}
