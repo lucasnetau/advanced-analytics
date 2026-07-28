@@ -13,6 +13,7 @@
 namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
 
 use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 
 /**
  * Contract for all analytical detectors.
@@ -28,6 +29,12 @@ interface DetectorInterface
      * @return array<int, \EdgeTelemetrics\AdvancedAnalytics\Features\Feature>
      */
     public static function requires(): array;
+
+    /**
+     * Whether this detector supports the given sensor configuration.
+     * Return true to analyse, false to skip.
+     */
+    public static function supports(ParameterDefinition $parameter): bool;
 
     /**
      * Accept a new measurement, update internal state, and return any findings.

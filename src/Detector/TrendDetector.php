@@ -17,6 +17,7 @@ use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 use EdgeTelemetrics\AdvancedAnalytics\Stats;
 use function abs;
 use function array_slice;
@@ -42,6 +43,11 @@ class TrendDetector implements DetectorInterface
     public static function requires(): array
     {
         return [Feature::REGRESSION_SLOPE, Feature::REGRESSION_R2, Feature::DIRECTION, Feature::STDDEV];
+    }
+
+    public static function supports(ParameterDefinition $parameter): bool
+    {
+        return true;
     }
 
     public function process(FeatureVector $features): array

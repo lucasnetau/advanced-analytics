@@ -17,6 +17,7 @@ use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 use function abs;
 use function min;
 use function round;
@@ -38,6 +39,11 @@ class DriftDetector implements DetectorInterface
     public static function requires(): array
     {
         return [Feature::MEAN, Feature::MEAN_24H, Feature::STDDEV_24H];
+    }
+
+    public static function supports(ParameterDefinition $parameter): bool
+    {
+        return true;
     }
 
     public function process(FeatureVector $features): array

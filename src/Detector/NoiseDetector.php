@@ -17,6 +17,7 @@ use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 use function min;
 use function round;
 
@@ -38,6 +39,10 @@ class NoiseDetector implements DetectorInterface
         return [Feature::NOISE, Feature::STDDEV_24H];
     }
 
+    public static function supports(ParameterDefinition $parameter): bool
+    {
+        return true;
+    }
     protected array $seenFindings = [];
 
     public function process(FeatureVector $features): array

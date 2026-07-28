@@ -18,6 +18,7 @@ use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 use function abs;
 use function array_slice;
 use function array_sum;
@@ -45,6 +46,11 @@ class StepDetector implements DetectorInterface
     public static function requires(): array
     {
         return [Feature::RAW];
+    }
+
+    public static function supports(ParameterDefinition $parameter): bool
+    {
+        return true;
     }
 
     public function process(FeatureVector $features): array

@@ -14,6 +14,7 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
 
 use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
 use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 use EdgeTelemetrics\AdvancedAnalytics\Stats;
 use function array_column;
 use function array_slice;
@@ -31,6 +32,11 @@ class NelsonRulesDetector implements DetectorInterface
     public static function requires(): array
     {
         return [Feature::RAW, Feature::DIRECTION, Feature::MEAN_24H, Feature::STDDEV_24H, Feature::CONTROL_LIMIT_UPPER, Feature::CONTROL_LIMIT_LOWER];
+    }
+
+    public static function supports(ParameterDefinition $parameter): bool
+    {
+        return true;
     }
 
     public function process(FeatureVector $features): array

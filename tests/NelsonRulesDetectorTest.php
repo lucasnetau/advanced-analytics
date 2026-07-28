@@ -31,7 +31,7 @@ class NelsonRulesDetectorTest extends TestCase
             self::markTestSkipped("CSV dataset not found: {$csvFile}");
         }
 
-        $rows = array_map(fn($line) => str_getcsv($line), file($csvFile));
+        $rows = array_map(fn($line) => str_getcsv($line, escape: ""), file($csvFile));
         array_shift($rows); // remove header
         return $rows;
     }

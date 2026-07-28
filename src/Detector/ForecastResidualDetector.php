@@ -17,6 +17,7 @@ use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 use function min;
 use function round;
 
@@ -34,6 +35,11 @@ class ForecastResidualDetector implements DetectorInterface
     public static function requires(): array
     {
         return [Feature::RAW, Feature::REGRESSION_SLOPE, Feature::STDDEV, Feature::MEAN];
+    }
+
+    public static function supports(ParameterDefinition $parameter): bool
+    {
+        return true;
     }
 
     protected array $seenFindings = [];
