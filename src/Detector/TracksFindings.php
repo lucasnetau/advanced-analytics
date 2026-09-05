@@ -64,11 +64,13 @@ trait TracksFindings
         return $this->findingState()->transition($candidates);
     }
 
+    /** @return array<string, mixed> */
     protected function findingStateToArray(): array
     {
         return $this->findingState?->serialize() ?? [];
     }
 
+    /** @param array<string, mixed> $data */
     protected function restoreFindingState(array $data): void
     {
         if (isset($data['findingStates']) || isset($data['evaluationCounts'])) {

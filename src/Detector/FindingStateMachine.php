@@ -66,6 +66,7 @@ class FindingStateMachine
         return $this->states[$key] ?? null;
     }
 
+    /** @return array<string, mixed> */
     public function serialize(): array
     {
         return [
@@ -74,6 +75,7 @@ class FindingStateMachine
         ];
     }
 
+    /** @param array<string, mixed> $metrics */
     public function restore(array $metrics): void
     {
         $this->states = array_map(

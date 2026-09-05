@@ -26,6 +26,8 @@ readonly class ParameterDefinition
 
     /**
      * Build from an array (e.g. from Memory or JSON).
+     *
+     * @param array<string, mixed> $data
      */
     public static function fromArray(array $data): self
     {
@@ -41,6 +43,8 @@ readonly class ParameterDefinition
 
     /**
      * Serialise to array for Memory storage.
+     *
+     * @return array<string, mixed>
      */
     public function toArray(): array
     {

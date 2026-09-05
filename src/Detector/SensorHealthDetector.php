@@ -41,6 +41,7 @@ class SensorHealthDetector implements DetectorInterface
     const float STUCK_THRESHOLD = 0.001;
 
     protected ?string $prevDatetime = null;
+    /** @var float[] */
     protected array $recentValues = [];
     protected ?float $sampleAge = null;
 

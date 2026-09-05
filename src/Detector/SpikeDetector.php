@@ -45,7 +45,10 @@ class SpikeDetector implements DetectorInterface
 
     protected float $spikeThreshold;
     protected float $derivativeThreshold;
+    /** @var float[] */
     protected array $buffer = [];
+
+    /** @var array{direction: int, value: float, mean: float, datetime: string}|null */
     protected ?array $pendingSpike = null;
 
     public function __construct(float $spikeThreshold = self::DEFAULT_SPIKE_THRESHOLD, float $derivativeThreshold = self::DEFAULT_DERIVATIVE_THRESHOLD)

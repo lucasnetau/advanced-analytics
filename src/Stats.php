@@ -45,10 +45,13 @@ class Stats
 
     /**
      * Nelson Rule 1: Any point beyond ±3σ from the mean.
+     *
+     * @param float[] $rawValues
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule1(array $rawValues, float $mean, float $stdDev): ?array
     {
-        if ($stdDev == 0) return null;
+        if ($stdDev == 0 || count($rawValues) === 0) return null;
         $latest = end($rawValues);
         $deviation = abs($latest - $mean) / $stdDev;
         if ($deviation > 3.0) {
@@ -63,6 +66,9 @@ class Stats
 
     /**
      * Nelson Rule 2: 9+ consecutive points on the same side of the mean.
+     *
+     * @param float[] $rawValues
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule2(array $rawValues, float $mean): ?array
     {
@@ -83,6 +89,7 @@ class Stats
      * Nelson Rule 3: 6+ consecutive points continually increasing or decreasing.
      *
      * @param array<int, array{raw: float, direction: int}> $readings
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule3(array $readings): ?array
     {
@@ -114,6 +121,9 @@ class Stats
 
     /**
      * Nelson Rule 4: 14+ consecutive points alternating up and down.
+     *
+     * @param float[] $rawValues
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule4(array $rawValues): ?array
     {
@@ -133,6 +143,9 @@ class Stats
 
     /**
      * Nelson Rule 5: 2+ consecutive points beyond ±2σ on the same side.
+     *
+     * @param float[] $rawValues
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule5(array $rawValues, float $mean, float $stdDev): ?array
     {
@@ -154,6 +167,9 @@ class Stats
 
     /**
      * Nelson Rule 6: 4+ consecutive points beyond ±1σ on the same side.
+     *
+     * @param float[] $rawValues
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule6(array $rawValues, float $mean, float $stdDev): ?array
     {
@@ -175,6 +191,9 @@ class Stats
 
     /**
      * Nelson Rule 7: 15+ consecutive points within ±1σ of the mean (stratification).
+     *
+     * @param float[] $rawValues
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule7(array $rawValues, float $mean, float $stdDev): ?array
     {
@@ -196,6 +215,9 @@ class Stats
 
     /**
      * Nelson Rule 8: 8+ consecutive points beyond ±1σ on alternating sides (mixture).
+     *
+     * @param float[] $rawValues
+     * @return array{strength: float, severity: int, evidence: Evidence[]}|null
      */
     public static function nelsonRule8(array $rawValues, float $mean, float $stdDev): ?array
     {
@@ -225,6 +247,8 @@ class Stats
 
     /**
      * Count trailing consecutive values on the same side of mean.
+     *
+     * @param float[] $values
      */
     public static function countConsecutiveSameSide(array $values, float $mean): int
     {
@@ -241,6 +265,8 @@ class Stats
 
     /**
      * Count trailing consecutive values beyond N-sigma on the same side.
+     *
+     * @param float[] $values
      */
     public static function countConsecutiveBeyondSigma(array $values, float $mean, float $stdDev, float $sigma): int
     {
@@ -258,6 +284,8 @@ class Stats
 
     /**
      * Count trailing alternating up/down values (oscillation).
+     *
+     * @param float[] $values
      */
     public static function countAlternating(array $values): int
     {
@@ -279,6 +307,8 @@ class Stats
 
     /**
      * Count trailing consecutive identical values.
+     *
+     * @param float[] $values
      */
     public static function countConsecutiveIdentical(array $values): int
     {
@@ -293,15 +323,22 @@ class Stats
     }
 
     /**
-     * Range (max - min) of a values array.
+     * Range (max - min) of a values array. Empty array has range 0.
+     *
+     * @param float[] $values
      */
     public static function range(array $values): float
     {
+        if (count($values) === 0) {
+            return 0.0;
+        }
         return max($values) - min($values);
     }
 
     /**
      * Check if values show near-zero relative change (stuck signal).
+     *
+     * @param float[] $values
      */
     public static function isStuck(array $values, float $threshold = 0.001): bool
     {

@@ -38,6 +38,7 @@ interface DetectorInterface
 
     /**
      * Accept a new measurement, update internal state, and return any findings.
+     * @return array<int, \EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding>
      */
     public function process(FeatureVector $features): array;
 
@@ -49,11 +50,13 @@ interface DetectorInterface
 
     /**
      * Export detector state for persistence.
+     * @return array<string, mixed>
      */
     public function getState(): array;
 
     /**
      * Restore detector state from persistence.
+     * @param array<string, mixed> $state
      */
     public function restoreState(array $state): void;
 }

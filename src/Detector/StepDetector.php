@@ -44,6 +44,7 @@ class StepDetector implements DetectorInterface
     const float STEP_THRESHOLD_STDDEV = 3.0;
     const float STEP_THRESHOLD_ABSOLUTE = 0.1;
 
+    /** @var float[] */
     protected array $buffer = [];
 
     public static function requires(): array

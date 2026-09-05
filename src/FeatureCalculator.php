@@ -178,6 +178,9 @@ class FeatureCalculator implements JsonSerializable
         $this->sigFigs = 0;
     }
 
+    /**
+     * @param float[] $values
+     */
     public static function calculateStdDev(array $values, int $sigFigs = 0): ?float
     {
         $n = count($values);
@@ -199,6 +202,7 @@ class FeatureCalculator implements JsonSerializable
      * Simple linear regression over a values array.
      * x = index (0, 1, ..., n-1), y = values.
      *
+     * @param float[] $values
      * @return array{slope: ?float, intercept: ?float, r2: ?float}
      */
     public static function calculateRegression(array $values, int $sigFigs = 0): array
@@ -254,7 +258,7 @@ class FeatureCalculator implements JsonSerializable
     /**
      * Calculate the significant figures after the decimal for a given value.
      */
-    public static function sigfig($number): int
+    public static function sigfig(float|int $number): int
     {
         $number = (string)$number;
         $vals = explode('.', $number);
@@ -271,6 +275,7 @@ class FeatureCalculator implements JsonSerializable
         return min($sig, self::MAX_SIG_FIG);
     }
 
+    /** @return array<string, mixed> */
     public function jsonSerialize(): array
     {
         return [
@@ -283,6 +288,7 @@ class FeatureCalculator implements JsonSerializable
         ];
     }
 
+    /** @param array<string, mixed> $metrics */
     public function restoreState(array $metrics): void
     {
         $this->values = $metrics['values'] ?? [];

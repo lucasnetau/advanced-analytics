@@ -35,6 +35,7 @@ class NelsonRulesDetector implements DetectorInterface
 
     const array TRACKED = ['rule1', 'rule2', 'rule3', 'rule4', 'rule5', 'rule6', 'rule7', 'rule8'];
 
+    /** @var array<int, array{raw: float, direction: int, datetime: string}> */
     protected array $readings = [];
 
     public static function requires(): array

@@ -47,6 +47,7 @@ class RateOfChangeDetector implements DetectorInterface
     protected int $rateWindow;
     protected float $accelerationFactor;
 
+    /** @var float[] */
     protected array $rateHistory = [];
 
     public function __construct(

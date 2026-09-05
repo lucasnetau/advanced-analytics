@@ -78,11 +78,11 @@ class FeatureVector
      */
     public function require(Feature $feature): float|int
     {
-        $fv = $this->get($feature);
-        if (!$fv->isAvailable()) {
+        $value = $this->get($feature)->getValue();
+        if ($value === null) {
             throw new \RuntimeException("Required feature '{$feature->value}' is not set");
         }
-        return $fv->getValue();
+        return $value;
     }
 
     /**

@@ -41,6 +41,7 @@ class TrendDetector implements DetectorInterface
     const float SLOPE_THRESHOLD = 0.05;
     const int DIRECTION_WINDOW = 10;
 
+    /** @var int[] */
     protected array $directions = [];
 
     public static function requires(): array

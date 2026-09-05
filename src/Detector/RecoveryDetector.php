@@ -59,6 +59,7 @@ class RecoveryDetector implements DetectorInterface
     protected ?string $excursionStart = null;
     protected ?string $recoveryStart = null;
     protected ?float $excursionValue = null;
+    /** @var AnalyticalFinding[] */
     protected array $oneShotFindings = [];
 
     public function __construct(
