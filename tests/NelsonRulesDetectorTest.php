@@ -25,7 +25,6 @@ class NelsonRulesDetectorTest extends TestCase
     private static function loadCsvDataset(): array
     {
         $csvFile = __DIR__ . '/test_examples/nelson_rules_dataset.csv';
-        $thisClass = new \ReflectionClass(self::class);
 
         if (!file_exists($csvFile)) {
             self::markTestSkipped("CSV dataset not found: {$csvFile}");
@@ -89,5 +88,38 @@ class NelsonRulesDetectorTest extends TestCase
         }
 
         $this->assertTrue($found, 'No EWMA finding triggered on Nelson dataset');
+    }
+
+    #[Test]
+    public function nelsonRuleClearsAfterRecovery(): void
+    {
+        $measurements = [];
+        $base = new \DateTimeImmutable('2025-06-01T00:00:00Z');
+        $step = 0;
+
+        $addPhase = function (int $count, float $center, float $noise) use (&$measurements, &$base, &$step) {
+            for ($i = 0; $i < $count; $i++) {
+                $step++;
+                $jitter = $noise * (($step % 3 === 0) ? 0.5 : (($step % 3 === 1) ? -0.5 : 0.0));
+                $measurements[] = [
+                    'sensor_id' => 1,
+                    'datetime' => $base->format('Y-m-d\TH:i:s\Z'),
+                    'value' => round($center + $jitter, 4),
+                ];
+                $base = $base->modify('+1 minute');
+            }
+        };
+
+        $addPhase(25, 20.0, 0.01);  // stable baseline
+        $measurements[] = ['sensor_id' => 1, 'datetime' => $base->format('Y-m-d\TH:i:s\Z'), 'value' => 30.0]; // spike
+        $base = $base->modify('+1 minute');
+        $addPhase(10, 20.0, 0.01);  // recovery — rule1 should clear
+
+        $calc = new FeatureCalculator();
+        $detector = new NelsonRulesDetector();
+        $findings = self::feedMeasurements($calc, $detector, $measurements);
+
+        self::assertFinding($findings, 'rule1:pending');
+        self::assertFinding($findings, 'rule1:cleared');
     }
 }

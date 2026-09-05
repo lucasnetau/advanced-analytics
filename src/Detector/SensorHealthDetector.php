@@ -33,6 +33,8 @@ use function round;
  */
 class SensorHealthDetector implements DetectorInterface
 {
+    use TracksFindings;
+
     const float MAX_SAMPLE_AGE = 300.0;
     const int FLATLINE_COUNT = 10;
     const int STUCK_COUNT = 20;
@@ -40,7 +42,7 @@ class SensorHealthDetector implements DetectorInterface
 
     protected ?string $prevDatetime = null;
     protected array $recentValues = [];
-    protected array $seenFindings = [];
+    protected ?float $sampleAge = null;
 
     public static function requires(): array
     {
@@ -67,18 +69,18 @@ class SensorHealthDetector implements DetectorInterface
             $this->recentValues = array_slice($this->recentValues, -self::STUCK_COUNT);
         }
 
-        $sampleAge = null;
+        $this->sampleAge = null;
         if ($this->prevDatetime !== null) {
             $t1 = new \DateTimeImmutable($this->prevDatetime);
             $t2 = new \DateTimeImmutable($datetime);
-            $sampleAge = (float)$t2->format('U.u') - (float)$t1->format('U.u');
+            $this->sampleAge = (float)$t2->format('U.u') - (float)$t1->format('U.u');
         }
         $this->prevDatetime = $datetime;
 
-        return $this->evaluate($features, $sampleAge);
+        return $this->evaluate($features);
     }
 
-    public function evaluate(FeatureVector $features, ?float $sampleAge = null): array
+    public function evaluate(FeatureVector $features): array
     {
         $raw = $features->getValue(Feature::RAW);
         if ($raw === null) {
@@ -87,43 +89,29 @@ class SensorHealthDetector implements DetectorInterface
 
         $raw = (float)$raw;
         $datetime = $features->getDatetime();
-        $results = [];
-        $activeFindings = [];
+        $sampleAge = $this->sampleAge;
+        $active = [];
 
         // Sample gap
         if ($sampleAge !== null && $sampleAge > self::MAX_SAMPLE_AGE) {
-            $results[] = new AnalyticalFinding(
+            $active[] = new AnalyticalFinding(
                 detector: 'health', finding: 'sample_gap', state: FindingState::PENDING,
                 certainty: 1.0, strength: min(1.0, (float)round($sampleAge / (self::MAX_SAMPLE_AGE * 5), 2)),
                 evidence: [new Evidence(Feature::SAMPLE_AGE, $sampleAge, 60, self::MAX_SAMPLE_AGE)],
                 severity: $sampleAge > self::MAX_SAMPLE_AGE * 3 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
             );
-            $activeFindings[] = 'sample_gap';
-        } elseif (isset($this->seenFindings['sample_gap'])) {
-            $results[] = new AnalyticalFinding(
-                detector: 'health', finding: 'sample_gap', state: FindingState::CLEARED,
-                certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                datetime: $datetime, conditionActive: false,
-            );
         }
 
         // Flatline
         $flatCount = Stats::countConsecutiveIdentical($this->recentValues);
         if ($flatCount >= self::FLATLINE_COUNT) {
-            $results[] = new AnalyticalFinding(
+            $active[] = new AnalyticalFinding(
                 detector: 'health', finding: 'flatline', state: FindingState::PENDING,
                 certainty: 1.0, strength: min(1.0, (float)round($flatCount / (self::FLATLINE_COUNT * 3), 2)),
                 evidence: [new Evidence(Feature::RAW, $raw, null, null)],
                 severity: $flatCount > self::FLATLINE_COUNT * 3 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
-            );
-            $activeFindings[] = 'flatline';
-        } elseif (isset($this->seenFindings['flatline'])) {
-            $results[] = new AnalyticalFinding(
-                detector: 'health', finding: 'flatline', state: FindingState::CLEARED,
-                certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                datetime: $datetime, conditionActive: false,
             );
         }
 
@@ -131,23 +119,15 @@ class SensorHealthDetector implements DetectorInterface
         $isStuck = Stats::isStuck($this->recentValues, self::STUCK_THRESHOLD);
         if ($isStuck && count($this->recentValues) >= self::STUCK_COUNT) {
             $range = Stats::range($this->recentValues);
-            $results[] = new AnalyticalFinding(
+            $active[] = new AnalyticalFinding(
                 detector: 'health', finding: 'sensor_stuck', state: FindingState::PENDING,
                 certainty: 1.0, strength: min(1.0, (float)round(1.0 - ($range / (abs($raw) * self::STUCK_THRESHOLD + 0.001)), 2)),
                 evidence: [new Evidence(Feature::RAW, $raw, null, null)],
                 severity: 1, datetime: $datetime, conditionActive: true,
             );
-            $activeFindings[] = 'sensor_stuck';
-        } elseif (isset($this->seenFindings['sensor_stuck'])) {
-            $results[] = new AnalyticalFinding(
-                detector: 'health', finding: 'sensor_stuck', state: FindingState::CLEARED,
-                certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                datetime: $datetime, conditionActive: false,
-            );
         }
 
-        $this->seenFindings += array_flip($activeFindings);
-        return $results;
+        return $this->advanceFindings($active, 'health', ['sample_gap', 'flatline', 'sensor_stuck'], $datetime);
     }
 
     public function getState(): array
@@ -155,7 +135,7 @@ class SensorHealthDetector implements DetectorInterface
         return [
             'prevDatetime' => $this->prevDatetime,
             'recentValues' => $this->recentValues,
-            'seenFindings' => array_keys($this->seenFindings),
+            'findingState' => $this->findingStateToArray(),
         ];
     }
 
@@ -163,6 +143,6 @@ class SensorHealthDetector implements DetectorInterface
     {
         $this->prevDatetime = $state['prevDatetime'] ?? null;
         $this->recentValues = $state['recentValues'] ?? [];
-        $this->seenFindings = array_flip($state['seenFindings'] ?? []);
+        $this->restoreFindingState($state['findingState'] ?? []);
     }
 }

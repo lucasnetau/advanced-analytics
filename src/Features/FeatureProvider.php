@@ -15,6 +15,12 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Features;
 /**
  * Interface for classes that produce feature vectors from raw measurements.
  * Allows startup validation that all features required by detectors are produced.
+ *
+ * TODO: This is an external contract consumed by downstream consumers outside this
+ * repository. The startup-validation wiring (checking detector requires() against
+ * provider produces()) is NOT yet implemented inside this library. Do not implement
+ * this interface or wire validation here without coordinating with external consumers —
+ * the contract surface is owned by them.
  */
 interface FeatureProvider
 {

@@ -18,6 +18,8 @@ use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
 use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterType;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ValueDomain;
 use function max;
 use function min;
 use function round;
@@ -31,13 +33,14 @@ use function sqrt;
  */
 class EWMADetector implements DetectorInterface
 {
+    use TracksFindings;
+
     const float DEFAULT_ALPHA = 0.2;
     const float DEFAULT_LIMIT_MULTIPLIER = 2.5;
 
     protected float $alpha;
     protected float $limitMultiplier;
     protected ?float $ewma = null;
-    protected array $seenFindings = [];
 
     public function __construct(float $alpha = self::DEFAULT_ALPHA, float $limitMultiplier = self::DEFAULT_LIMIT_MULTIPLIER)
     {
@@ -52,7 +55,8 @@ class EWMADetector implements DetectorInterface
 
     public static function supports(ParameterDefinition $parameter): bool
     {
-        return true;
+        return ($parameter->type === ParameterType::Continuous || $parameter->type === ParameterType::Discrete)
+            && ($parameter->valueDomain === ValueDomain::Numeric || $parameter->valueDomain === ValueDomain::Percentage);
     }
 
     public function process(FeatureVector $features): array
@@ -94,14 +98,12 @@ class EWMADetector implements DetectorInterface
 
         $upperLimit = $mean + $limitWidth;
         $lowerLimit = $mean - $limitWidth;
-        $results = [];
         $datetime = $features->getDatetime();
-        $activeFindings = [];
+        $active = [];
 
-        // High
         if ($this->ewma > $upperLimit) {
             $deviation = ($this->ewma - $mean) / ($stdDev ?: 1.0);
-            $results[] = new AnalyticalFinding(
+            $active[] = new AnalyticalFinding(
                 detector: 'ewma', finding: 'ewma_high', state: FindingState::PENDING,
                 certainty: 1.0,
                 strength: min(1.0, max(0.0, (float)round(($this->ewma - $upperLimit) / $limitWidth, 2))),
@@ -109,19 +111,11 @@ class EWMADetector implements DetectorInterface
                 severity: $deviation > $this->limitMultiplier + 1.5 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
             );
-            $activeFindings[] = 'ewma_high';
-        } elseif (isset($this->seenFindings['ewma_high'])) {
-            $results[] = new AnalyticalFinding(
-                detector: 'ewma', finding: 'ewma_high', state: FindingState::CLEARED,
-                certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                datetime: $datetime, conditionActive: false,
-            );
         }
 
-        // Low
         if ($this->ewma < $lowerLimit) {
             $deviation = ($mean - $this->ewma) / ($stdDev ?: 1.0);
-            $results[] = new AnalyticalFinding(
+            $active[] = new AnalyticalFinding(
                 detector: 'ewma', finding: 'ewma_low', state: FindingState::PENDING,
                 certainty: 1.0,
                 strength: min(1.0, max(0.0, (float)round(($lowerLimit - $this->ewma) / $limitWidth, 2))),
@@ -129,17 +123,9 @@ class EWMADetector implements DetectorInterface
                 severity: $deviation > $this->limitMultiplier + 1.5 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
             );
-            $activeFindings[] = 'ewma_low';
-        } elseif (isset($this->seenFindings['ewma_low'])) {
-            $results[] = new AnalyticalFinding(
-                detector: 'ewma', finding: 'ewma_low', state: FindingState::CLEARED,
-                certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                datetime: $datetime, conditionActive: false,
-            );
         }
 
-        $this->seenFindings += array_flip($activeFindings);
-        return $results;
+        return $this->advanceFindings($active, 'ewma', ['ewma_high', 'ewma_low'], $datetime);
     }
 
     public function getEwma(): ?float
@@ -149,12 +135,12 @@ class EWMADetector implements DetectorInterface
 
     public function getState(): array
     {
-        return ['ewma' => $this->ewma, 'seenFindings' => array_keys($this->seenFindings)];
+        return ['ewma' => $this->ewma, 'findingState' => $this->findingStateToArray()];
     }
 
     public function restoreState(array $state): void
     {
         $this->ewma = $state['ewma'] ?? null;
-        $this->seenFindings = array_flip($state['seenFindings'] ?? []);
+        $this->restoreFindingState($state['findingState'] ?? []);
     }
 }

@@ -18,6 +18,8 @@ use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
 use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterType;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ValueDomain;
 use function abs;
 use function min;
 use function round;
@@ -32,9 +34,9 @@ use function round;
  */
 class DriftDetector implements DetectorInterface
 {
-    const float DRIFT_THRESHOLD = 0.02;
+    use TracksFindings;
 
-    protected array $seenFindings = [];
+    const float DRIFT_THRESHOLD = 0.02;
 
     public static function requires(): array
     {
@@ -43,7 +45,8 @@ class DriftDetector implements DetectorInterface
 
     public static function supports(ParameterDefinition $parameter): bool
     {
-        return true;
+        return ($parameter->type === ParameterType::Continuous || $parameter->type === ParameterType::Discrete)
+            && ($parameter->valueDomain === ValueDomain::Numeric || $parameter->valueDomain === ValueDomain::Percentage);
     }
 
     public function process(FeatureVector $features): array
@@ -71,38 +74,23 @@ class DriftDetector implements DetectorInterface
 
         $deviation = ($mean - $mean24h) / abs($mean24h);
         $absDeviation = abs($deviation);
-        $activeFindings = [];
+        $datetime = $features->getDatetime();
+        $active = [];
 
         if ($absDeviation > self::DRIFT_THRESHOLD) {
-            $activeFindings[] = 'baseline_drifting';
-        }
-
-        $results = [];
-        foreach ($activeFindings as $f) {
-            $results[] = new AnalyticalFinding(
-                detector: 'drift', finding: $f, state: FindingState::PENDING,
+            $active[] = new AnalyticalFinding(
+                detector: 'drift', finding: 'baseline_drifting', state: FindingState::PENDING,
                 certainty: min(1.0, (float)round($absDeviation / (self::DRIFT_THRESHOLD * 3), 2)),
                 strength: min(1.0, (float)round($absDeviation / (self::DRIFT_THRESHOLD * 5), 2)),
                 evidence: [new Evidence(Feature::MEAN, $mean, $mean24h, $mean24h + $stdDev24h * 2), new Evidence(Feature::MEAN_24H, $mean24h)],
                 severity: $absDeviation > self::DRIFT_THRESHOLD * 3 ? 2 : 1,
-                datetime: $features->getDatetime(), conditionActive: true,
+                datetime: $datetime, conditionActive: true,
             );
         }
 
-        foreach ($this->seenFindings as $f => $v) {
-            if (!in_array($f, $activeFindings, true)) {
-                $results[] = new AnalyticalFinding(
-                    detector: 'drift', finding: $f, state: FindingState::CLEARED,
-                    certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                    datetime: $features->getDatetime(), conditionActive: false,
-                );
-            }
-        }
-
-        $this->seenFindings += array_flip($activeFindings);
-        return $results;
+        return $this->advanceFindings($active, 'drift', ['baseline_drifting'], $datetime);
     }
 
-    public function getState(): array { return ['seenFindings' => array_keys($this->seenFindings)]; }
-    public function restoreState(array $state): void { $this->seenFindings = array_flip($state['seenFindings'] ?? []); }
+    public function getState(): array { return ['findingState' => $this->findingStateToArray()]; }
+    public function restoreState(array $state): void { $this->restoreFindingState($state['findingState'] ?? []); }
 }

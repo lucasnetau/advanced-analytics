@@ -20,5 +20,8 @@
     "psr-4": {
       "EdgeTelemetrics\\AdvancedAnalytics\\Tests\\": "tests/"
     }
+  },
+  "scripts": {
+    "test": "phpunit"
   }
 }

@@ -59,6 +59,11 @@ class FeatureCalculator implements JsonSerializable
      */
     public function compute(float $raw): array
     {
+        // ponytail: sigFigs is a monotonic max — once a high-precision sample arrives, output
+        // rounding never drops below that precision. This is intentional: relaxing precision
+        // causes small statistical values (stddev, noise) to round to 0.0 and break detector
+        // ratios. The cosmetic cost is extra trailing zeros after a transient high-precision
+        // sample; the correctness benefit is no precision loss. Capped at MAX_SIG_FIG.
         $this->sigFigs = max($this->sigFigs, self::sigfig($raw));
         $raw = round($raw, $this->sigFigs);
 
@@ -108,7 +113,10 @@ class FeatureCalculator implements JsonSerializable
             : null;
         $stddev = self::calculateStdDev($this->statsBuffer, $this->sigFigs);
 
-        // Baseline mean/stddev (1000 samples)
+        // Baseline mean/stddev
+        // ponytail: named "24h" but is a 1000-sample rolling window, not time-bounded.
+        // Under non-periodic sampling the label is approximate. Upgrade path: accept
+        // timestamps in compute() and use a true time-bounded window.
         $mean24h = count($this->baselineBuffer) >= 2
             ? round(array_sum($this->baselineBuffer) / count($this->baselineBuffer), $this->sigFigs)
             : null;

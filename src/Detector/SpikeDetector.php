@@ -19,6 +19,8 @@ use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
 use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterType;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ValueDomain;
 use function abs;
 use function array_slice;
 use function array_sum;
@@ -35,6 +37,8 @@ use function round;
  */
 class SpikeDetector implements DetectorInterface
 {
+    use TracksFindings;
+
     const int BUFFER_SIZE = 10;
     const float DEFAULT_SPIKE_THRESHOLD = 3.0;
     const float DEFAULT_DERIVATIVE_THRESHOLD = 0.05;
@@ -57,7 +61,8 @@ class SpikeDetector implements DetectorInterface
 
     public static function supports(ParameterDefinition $parameter): bool
     {
-        return true;
+        return ($parameter->type === ParameterType::Continuous || $parameter->type === ParameterType::Discrete)
+            && ($parameter->valueDomain === ValueDomain::Numeric || $parameter->valueDomain === ValueDomain::Percentage);
     }
 
     public function process(FeatureVector $features): array
@@ -86,7 +91,7 @@ class SpikeDetector implements DetectorInterface
 
         $raw = (float)$raw;
         $derivative = $derivative !== null ? (float)$derivative : 0.0;
-        $results = [];
+        $active = [];
         $datetime = $features->getDatetime();
 
         // Confirm pending spike
@@ -103,7 +108,7 @@ class SpikeDetector implements DetectorInterface
 
             if ($movedBack && $nearMean) {
                 $excess = abs($pendingValue - $pendingMean) / max(FeatureCalculator::calculateStdDev($this->buffer, 6) ?? 0.0, 0.001);
-                $results[] = new AnalyticalFinding(
+                $active[] = new AnalyticalFinding(
                     detector: 'spike',
                     finding: $direction > 0 ? 'positive_spike' : 'negative_spike',
                     state: FindingState::PENDING, certainty: 1.0,
@@ -140,17 +145,18 @@ class SpikeDetector implements DetectorInterface
             }
         }
 
-        return $results;
+        return $this->advanceFindings($active, 'spike', ['positive_spike', 'negative_spike'], $datetime);
     }
 
     public function getState(): array
     {
-        return ['buffer' => $this->buffer, 'pendingSpike' => $this->pendingSpike];
+        return ['buffer' => $this->buffer, 'pendingSpike' => $this->pendingSpike, 'findingState' => $this->findingStateToArray()];
     }
 
     public function restoreState(array $state): void
     {
         $this->buffer = $state['buffer'] ?? [];
         $this->pendingSpike = $state['pendingSpike'] ?? null;
+        $this->restoreFindingState($state['findingState'] ?? []);
     }
 }

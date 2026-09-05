@@ -18,6 +18,8 @@ use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
 use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterType;
+use EdgeTelemetrics\AdvancedAnalytics\Parameter\ValueDomain;
 use function min;
 use function round;
 
@@ -30,6 +32,8 @@ use function round;
  */
 class ForecastResidualDetector implements DetectorInterface
 {
+    use TracksFindings;
+
     const float RESIDUAL_THRESHOLD = 2.0;
 
     public static function requires(): array
@@ -39,10 +43,9 @@ class ForecastResidualDetector implements DetectorInterface
 
     public static function supports(ParameterDefinition $parameter): bool
     {
-        return true;
+        return ($parameter->type === ParameterType::Continuous || $parameter->type === ParameterType::Discrete)
+            && ($parameter->valueDomain === ValueDomain::Numeric || $parameter->valueDomain === ValueDomain::Percentage);
     }
-
-    protected array $seenFindings = [];
 
     public function process(FeatureVector $features): array
     {
@@ -72,12 +75,10 @@ class ForecastResidualDetector implements DetectorInterface
         $forecast = $mean + $slope;
         $residualStdDev = ($raw - $forecast) / $stdDev;
         $datetime = $features->getDatetime();
-        $results = [];
-        $activeFindings = [];
+        $active = [];
 
-        // High residual
         if ($residualStdDev > self::RESIDUAL_THRESHOLD) {
-            $results[] = new AnalyticalFinding(
+            $active[] = new AnalyticalFinding(
                 detector: 'forecast', finding: 'forecast_deviation_high', state: FindingState::PENDING,
                 certainty: min(1.0, (float)round(abs($residualStdDev) / (self::RESIDUAL_THRESHOLD * 2), 2)),
                 strength: min(1.0, (float)round(($residualStdDev - self::RESIDUAL_THRESHOLD) / (self::RESIDUAL_THRESHOLD * 2), 2)),
@@ -85,18 +86,10 @@ class ForecastResidualDetector implements DetectorInterface
                 severity: $residualStdDev > self::RESIDUAL_THRESHOLD * 3 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
             );
-            $activeFindings[] = 'forecast_deviation_high';
-        } elseif (isset($this->seenFindings['forecast_deviation_high'])) {
-            $results[] = new AnalyticalFinding(
-                detector: 'forecast', finding: 'forecast_deviation_high', state: FindingState::CLEARED,
-                certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                datetime: $datetime, conditionActive: false,
-            );
         }
 
-        // Low residual
         if ($residualStdDev < -self::RESIDUAL_THRESHOLD) {
-            $results[] = new AnalyticalFinding(
+            $active[] = new AnalyticalFinding(
                 detector: 'forecast', finding: 'forecast_deviation_low', state: FindingState::PENDING,
                 certainty: min(1.0, (float)round(abs($residualStdDev) / (self::RESIDUAL_THRESHOLD * 2), 2)),
                 strength: min(1.0, (float)round((- $residualStdDev - self::RESIDUAL_THRESHOLD) / (self::RESIDUAL_THRESHOLD * 2), 2)),
@@ -104,19 +97,11 @@ class ForecastResidualDetector implements DetectorInterface
                 severity: $residualStdDev < -self::RESIDUAL_THRESHOLD * 3 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
             );
-            $activeFindings[] = 'forecast_deviation_low';
-        } elseif (isset($this->seenFindings['forecast_deviation_low'])) {
-            $results[] = new AnalyticalFinding(
-                detector: 'forecast', finding: 'forecast_deviation_low', state: FindingState::CLEARED,
-                certainty: 1.0, strength: 0.0, evidence: [], severity: 0,
-                datetime: $datetime, conditionActive: false,
-            );
         }
 
-        $this->seenFindings += array_flip($activeFindings);
-        return $results;
+        return $this->advanceFindings($active, 'forecast', ['forecast_deviation_high', 'forecast_deviation_low'], $datetime);
     }
 
-    public function getState(): array { return ['seenFindings' => array_keys($this->seenFindings)]; }
-    public function restoreState(array $state): void { $this->seenFindings = array_flip($state['seenFindings'] ?? []); }
+    public function getState(): array { return ['findingState' => $this->findingStateToArray()]; }
+    public function restoreState(array $state): void { $this->restoreFindingState($state['findingState'] ?? []); }
 }
