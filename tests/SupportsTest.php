@@ -13,11 +13,13 @@
 namespace EdgeTelemetrics\AdvancedAnalytics\Tests;
 
 use EdgeTelemetrics\AdvancedAnalytics\Detector\CUSUMDetector;
+use EdgeTelemetrics\AdvancedAnalytics\Detector\CycleDetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\DriftDetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\EWMADetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\ForecastResidualDetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\NelsonRulesDetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\NoiseDetector;
+use EdgeTelemetrics\AdvancedAnalytics\Detector\SeasonalDeviationDetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\SensorHealthDetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\SpikeDetector;
 use EdgeTelemetrics\AdvancedAnalytics\Detector\StepDetector;
@@ -42,6 +44,8 @@ class SupportsTest extends TestCase
         StepDetector::class,
         NoiseDetector::class,
         ForecastResidualDetector::class,
+        CycleDetector::class,
+        SeasonalDeviationDetector::class,
     ];
 
     public static function supportedParameters(): array

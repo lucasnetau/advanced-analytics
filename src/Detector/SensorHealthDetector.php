@@ -20,6 +20,7 @@ use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
 use EdgeTelemetrics\AdvancedAnalytics\Parameter\ParameterDefinition;
 use EdgeTelemetrics\AdvancedAnalytics\Stats;
 use function abs;
+use function array_filter;
 use function array_slice;
 use function count;
 use function min;
@@ -28,8 +29,11 @@ use function round;
 /**
  * Sensor health detector — detects operational failures.
  *
- * Monitors sample gaps, flatlines, and stuck sensors.
- * Maintains previous datetime and recent values buffer.
+ * Monitors sample gaps, flatlines, stuck sensors, signal saturation at
+ * configured measurement limits, and resolution loss (a signal that suddenly
+ * starts repeating values — quantization from an ADC/data-path fault).
+ *
+ * Maintains previous datetime, recent values buffer and delta statistics.
  */
 class SensorHealthDetector implements DetectorInterface
 {
@@ -40,10 +44,45 @@ class SensorHealthDetector implements DetectorInterface
     const int STUCK_COUNT = 20;
     const float STUCK_THRESHOLD = 0.001;
 
+    // Saturation: fraction of the recent window pinned at a measurement limit
+    const int SATURATION_COUNT = 12;
+    const float SATURATION_TOLERANCE_REL = 0.001;
+
+    // Resolution loss: sudden rise in repeated consecutive values
+    // ponytail: zero-delta-fraction jump is a heuristic; it self-clears the
+    // baseline only after the condition ends (frozen while active). If false
+    // positives appear on naturally repetitive signals, upgrade to a
+    // distribution-shift test over delta magnitudes.
+    const int RESOLUTION_WARMUP = 30;
+    const float RESOLUTION_BASELINE_MAX = 0.5;
+    const float RESOLUTION_JUMP = 0.4;
+    const float RESOLUTION_EWMA_ALPHA = 0.02;
+
+    protected ?float $upperLimit;
+    protected ?float $lowerLimit;
+    protected int $saturationCount;
+
     protected ?string $prevDatetime = null;
     /** @var float[] */
     protected array $recentValues = [];
     protected ?float $sampleAge = null;
+
+    protected ?float $prevRaw = null;
+    /** @var float[] signed deltas of the last STUCK_COUNT samples */
+    protected array $recentDeltas = [];
+    protected int $deltaCount = 0;
+    protected ?float $baselineZeroFraction = null;
+    protected bool $resolutionLossActive = false;
+
+    public function __construct(
+        ?float $upperLimit = null,
+        ?float $lowerLimit = null,
+        int $saturationCount = self::SATURATION_COUNT,
+    ) {
+        $this->upperLimit = $upperLimit;
+        $this->lowerLimit = $lowerLimit;
+        $this->saturationCount = $saturationCount;
+    }
 
     public static function requires(): array
     {
@@ -69,6 +108,23 @@ class SensorHealthDetector implements DetectorInterface
         if (count($this->recentValues) > self::STUCK_COUNT) {
             $this->recentValues = array_slice($this->recentValues, -self::STUCK_COUNT);
         }
+
+        // Delta tracking for resolution loss
+        if ($this->prevRaw !== null) {
+            $delta = $raw - $this->prevRaw;
+            $this->recentDeltas[] = $delta;
+            if (count($this->recentDeltas) > self::STUCK_COUNT) {
+                $this->recentDeltas = array_slice($this->recentDeltas, -self::STUCK_COUNT);
+            }
+            $this->deltaCount++;
+            if (!$this->resolutionLossActive) {
+                $isZero = abs($delta) < 1e-12 ? 1.0 : 0.0;
+                $this->baselineZeroFraction = $this->baselineZeroFraction === null
+                    ? $isZero
+                    : (1 - self::RESOLUTION_EWMA_ALPHA) * $this->baselineZeroFraction + self::RESOLUTION_EWMA_ALPHA * $isZero;
+            }
+        }
+        $this->prevRaw = $raw;
 
         $this->sampleAge = null;
         if ($this->prevDatetime !== null) {
@@ -128,7 +184,74 @@ class SensorHealthDetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings($active, 'health', ['sample_gap', 'flatline', 'sensor_stuck'], $datetime);
+        // Saturation at measurement limits
+        $saturatedLimit = $this->saturatedLimit($raw);
+        if ($saturatedLimit !== null) {
+            $active[] = new AnalyticalFinding(
+                detector: 'health', finding: 'signal_saturated', state: FindingState::PENDING,
+                certainty: 1.0, strength: 1.0,
+                evidence: [new Evidence(Feature::RAW, (float)count($this->recentValues), $saturatedLimit, $this->saturationCount)],
+                severity: 1, datetime: $datetime, conditionActive: true,
+            );
+        }
+
+        // Resolution loss: signal suddenly started repeating values
+        $resolutionLoss = false;
+        if ($this->baselineZeroFraction !== null
+            && $this->deltaCount >= self::RESOLUTION_WARMUP
+            && count($this->recentDeltas) >= self::STUCK_COUNT
+        ) {
+            $recent = count(array_filter($this->recentDeltas, fn(float $d) => abs($d) < 1e-12))
+                / count($this->recentDeltas);
+            $resolutionLoss = $this->baselineZeroFraction <= self::RESOLUTION_BASELINE_MAX
+                && $recent >= max(0.5, $this->baselineZeroFraction + self::RESOLUTION_JUMP);
+            if ($resolutionLoss) {
+                $active[] = new AnalyticalFinding(
+                    detector: 'health', finding: 'resolution_loss', state: FindingState::PENDING,
+                    certainty: 1.0, strength: min(1.0, (float)round($recent, 2)),
+                    evidence: [new Evidence(
+                        Feature::RAW, (float)round($recent, 2),
+                        (float)round($this->baselineZeroFraction, 2),
+                        (float)round($this->baselineZeroFraction + self::RESOLUTION_JUMP, 2),
+                    )],
+                    severity: 1, datetime: $datetime, conditionActive: true,
+                );
+            }
+        }
+        $this->resolutionLossActive = $resolutionLoss;
+
+        return $this->advanceFindings(
+            $active,
+            'health',
+            ['sample_gap', 'flatline', 'sensor_stuck', 'signal_saturated', 'resolution_loss'],
+            $datetime,
+        );
+    }
+
+    /**
+     * The measurement limit the signal is currently saturated at, or null.
+     */
+    private function saturatedLimit(float $raw): ?float
+    {
+        if (count($this->recentValues) < $this->saturationCount) {
+            return null;
+        }
+
+        foreach (['upper' => $this->upperLimit, 'lower' => $this->lowerLimit] as $limit) {
+            if ($limit === null) {
+                continue;
+            }
+            $tolerance = abs($limit) * self::SATURATION_TOLERANCE_REL + 1e-9;
+            $atLimit = count(array_filter(
+                $this->recentValues,
+                fn(float $v) => abs($v - $limit) <= $tolerance,
+            ));
+            if ($atLimit >= $this->saturationCount) {
+                return $limit;
+            }
+        }
+
+        return null;
     }
 
     public function getState(): array
@@ -136,6 +259,11 @@ class SensorHealthDetector implements DetectorInterface
         return [
             'prevDatetime' => $this->prevDatetime,
             'recentValues' => $this->recentValues,
+            'prevRaw' => $this->prevRaw,
+            'recentDeltas' => $this->recentDeltas,
+            'deltaCount' => $this->deltaCount,
+            'baselineZeroFraction' => $this->baselineZeroFraction,
+            'resolutionLossActive' => $this->resolutionLossActive,
             'findingState' => $this->findingStateToArray(),
         ];
     }
@@ -144,6 +272,11 @@ class SensorHealthDetector implements DetectorInterface
     {
         $this->prevDatetime = $state['prevDatetime'] ?? null;
         $this->recentValues = $state['recentValues'] ?? [];
+        $this->prevRaw = $state['prevRaw'] ?? null;
+        $this->recentDeltas = $state['recentDeltas'] ?? [];
+        $this->deltaCount = $state['deltaCount'] ?? 0;
+        $this->baselineZeroFraction = $state['baselineZeroFraction'] ?? null;
+        $this->resolutionLossActive = $state['resolutionLossActive'] ?? false;
         $this->restoreFindingState($state['findingState'] ?? []);
     }
 }

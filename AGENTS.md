@@ -46,12 +46,15 @@ src/
     StepDetector.php       L1: sudden permanent level changes
     NoiseDetector.php      L1: signal instability / failing probes
     ForecastResidualDetector.php L1: deviations from linear forecast
-    SensorHealthDetector.php L1: sample gaps, flatlines, stuck sensors
+    SensorHealthDetector.php L1: sample gaps, flatlines, stuck/saturated sensors, resolution loss
     StabilityDetector.php  L2: steady-state detection (coefficient of variation + trend + derivative)
     OscillationDetector.php L2: repeated alternating behaviour around an operating point
     RateOfChangeDetector.php L2: rapid/slow/accelerating/decelerating transitions
     RecoveryDetector.php   L2: time-to-return to operating band after an excursion (state machine)
     TimeOutsideBandDetector.php L2: duration outside configured operating band
+    CycleDetector.php      L2: operating cycles from rising/falling/stable phase transitions (one-shot events)
+    StateTimingDetector.php L2: time-in-state and transition rates for binary/enumerated/categorical parameters
+    SeasonalDeviationDetector.php L2: deviations from hour-of-day baseline
   Parameter/
     ParameterDefinition.php  Sensor data descriptor (type, source, sampling, domain)
     ParameterType.php        Enum: Continuous, Discrete, Binary, Enumerated, Categorical
@@ -75,7 +78,7 @@ tests/
 ## Architecture Layers
 
 - **L1 Generic** — signal analytics, any sensor (DONE: 10 detectors)
-- **L2 Behaviour** — sensor behaviour patterns (DONE: 5 detectors — Stability, Oscillation, RateOfChange, Recovery, TimeOutsideBand; CycleDetector remaining)
+- **L2 Behaviour** — sensor behaviour patterns (DONE: 8 detectors — Stability, Oscillation, RateOfChange, Recovery, TimeOutsideBand, Cycle, StateTiming, SeasonalDeviation)
 - **L3 Process** — domain-specific processes e.g. refrigeration (NOT STARTED)
 - **L4 Diagnosis** — fault diagnosis from evidence (NOT STARTED)
 
