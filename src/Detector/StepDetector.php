@@ -70,10 +70,23 @@ class StepDetector implements DetectorInterface
             $this->buffer = array_slice($this->buffer, -self::BUFFER_SIZE);
         }
 
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features),
+            'step',
+            ['step_increase', 'step_decrease'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         if (count($this->buffer) < self::BUFFER_SIZE) {
             return [];
@@ -105,7 +118,7 @@ class StepDetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings($active, 'step', ['step_increase', 'step_decrease'], $datetime);
+        return $active;
     }
 
     public function getState(): array

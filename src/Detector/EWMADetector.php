@@ -14,6 +14,7 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
 
 use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
 use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Features\LevelSignal;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
@@ -74,10 +75,18 @@ class EWMADetector implements DetectorInterface
             $this->ewma = $this->alpha * $raw + (1.0 - $this->alpha) * $this->ewma;
         }
 
-        return $this->evaluate($features);
+        return $this->advanceFindings($this->detect($features), 'ewma', ['ewma_high', 'ewma_low'], $features->getDatetime());
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $mean = $features->getValue(Feature::MEAN_24H);
         $stdDev = $features->getValue(Feature::STDDEV_24H);
@@ -125,7 +134,7 @@ class EWMADetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings($active, 'ewma', ['ewma_high', 'ewma_low'], $datetime);
+        return $active;
     }
 
     public function getEwma(): ?float

@@ -88,10 +88,25 @@ class RecoveryDetector implements DetectorInterface
     public function process(FeatureVector $features): array
     {
         $this->oneShotFindings = [];
-        return $this->evaluate($features);
+        return $this->step($features);
     }
 
+    /**
+     * Recovery is an inherently event-driven state machine: each call advances
+     * excursion→recovering and consumes any one-shot event, so there is nothing
+     * to report without mutating. Introspection lives in getState().
+     *
+     * @return array<int, AnalyticalFinding>
+     */
     public function evaluate(FeatureVector $features): array
+    {
+        return [];
+    }
+
+    /**
+     * @return array<int, AnalyticalFinding>
+     */
+    private function step(FeatureVector $features): array
     {
         $raw = $features->getValue(Feature::RAW);
         $direction = $features->getValue(Feature::DIRECTION);

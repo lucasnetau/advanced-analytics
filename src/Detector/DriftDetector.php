@@ -14,6 +14,7 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
 
 use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
 use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Features\LevelSignal;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
@@ -51,44 +52,63 @@ class DriftDetector implements DetectorInterface
 
     public function process(FeatureVector $features): array
     {
-        return $this->evaluate($features);
+        return $this->advanceFindings($this->detect($features), 'drift', ['baseline_drifting'], $features->getDatetime());
     }
 
     public function evaluate(FeatureVector $features): array
     {
-        $mean = $features->getValue(Feature::MEAN);
-        $mean24h = $features->getValue(Feature::MEAN_24H);
-        $stdDev24h = $features->getValue(Feature::STDDEV_24H);
+        return $this->detect($features);
+    }
 
-        if ($mean === null || $mean24h === null || $stdDev24h === null) {
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
+    {
+        $signal = LevelSignal::fromVector($features);
+        if ($signal === null) {
             return [];
         }
 
-        $mean = (float)$mean;
-        $mean24h = (float)$mean24h;
-        $stdDev24h = (float)$stdDev24h;
-
-        if ($mean24h == 0.0 || $stdDev24h == 0.0) {
-            return [];
-        }
-
-        $deviation = ($mean - $mean24h) / abs($mean24h);
-        $absDeviation = abs($deviation);
         $datetime = $features->getDatetime();
         $active = [];
 
-        if ($absDeviation > self::DRIFT_THRESHOLD) {
-            $active[] = new AnalyticalFinding(
-                detector: 'drift', finding: 'baseline_drifting', state: FindingState::PENDING,
-                certainty: min(1.0, (float)round($absDeviation / (self::DRIFT_THRESHOLD * 3), 2)),
-                strength: min(1.0, (float)round($absDeviation / (self::DRIFT_THRESHOLD * 5), 2)),
-                evidence: [new Evidence(Feature::MEAN, $mean, $mean24h, $mean24h + $stdDev24h * 2), new Evidence(Feature::MEAN_24H, $mean24h)],
-                severity: $absDeviation > self::DRIFT_THRESHOLD * 3 ? 2 : 1,
-                datetime: $datetime, conditionActive: true,
-            );
+        if ($signal->residualMode) {
+            // The cycle model already removed the expected level, so drift is
+            // measured in robust residual units rather than relative to a mean.
+            $absDeviation = abs($signal->value) / $signal->stdDev;
+            $observed = $signal->value;
+            $expected = 0.0;
+            $feature = Feature::RESIDUAL;
+        } else {
+            $mean = $features->getValue(Feature::MEAN);
+            if ($mean === null || $signal->mean == 0.0 || $signal->stdDev == 0.0) {
+                return [];
+            }
+            $absDeviation = abs(((float)$mean - $signal->mean) / abs($signal->mean));
+            $observed = (float)$mean;
+            $expected = $signal->mean;
+            $feature = Feature::MEAN;
         }
 
-        return $this->advanceFindings($active, 'drift', ['baseline_drifting'], $datetime);
+        if ($absDeviation <= self::DRIFT_THRESHOLD) {
+            return [];
+        }
+
+        $active[] = new AnalyticalFinding(
+            detector: 'drift', finding: 'baseline_drifting', state: FindingState::PENDING,
+            certainty: min(1.0, (float)round($absDeviation / (self::DRIFT_THRESHOLD * 3), 2)),
+            strength: min(1.0, (float)round($absDeviation / (self::DRIFT_THRESHOLD * 5), 2)),
+            evidence: [
+                new Evidence($feature, $observed, $expected, $expected + $signal->stdDev * 2, context: [
+                    'signal' => $signal->residualMode ? 'phase_residual' : 'raw_level',
+                ]),
+            ],
+            severity: $absDeviation > self::DRIFT_THRESHOLD * 3 ? 2 : 1,
+            datetime: $datetime, conditionActive: true,
+        );
+
+        return $active;
     }
 
     public function getState(): array { return ['findingState' => $this->findingStateToArray()]; }

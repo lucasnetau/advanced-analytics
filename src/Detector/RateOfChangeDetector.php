@@ -14,6 +14,7 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
 
 use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
 use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Stats;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
@@ -84,6 +85,7 @@ class RateOfChangeDetector implements DetectorInterface
 
         $derivative = (float)$derivative;
         $stddev = (float)$stddev;
+        $derivative = Stats::normalizeRate($derivative, $features->getValue(Feature::SAMPLE_INTERVAL));
         $normalizedRate = $stddev > 0.0 ? abs($derivative) / $stddev : 0.0;
 
         $this->rateHistory[] = $normalizedRate;
@@ -91,10 +93,23 @@ class RateOfChangeDetector implements DetectorInterface
             $this->rateHistory = array_slice($this->rateHistory, -$this->rateWindow);
         }
 
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features),
+            'rate_of_change',
+            ['rapid_change', 'slow_change', 'increasing_rate', 'decreasing_rate'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $derivative = $features->getValue(Feature::DERIVATIVE);
         $stddev = $features->getValue(Feature::STDDEV);
@@ -109,6 +124,7 @@ class RateOfChangeDetector implements DetectorInterface
         $slope = $slope !== null ? (float)$slope : 0.0;
         $datetime = $features->getDatetime();
 
+        $derivative = Stats::normalizeRate($derivative, $features->getValue(Feature::SAMPLE_INTERVAL));
         $normalizedRate = $stddev > 0.0 ? abs($derivative) / $stddev : 0.0;
         $active = [];
 
@@ -179,12 +195,7 @@ class RateOfChangeDetector implements DetectorInterface
             }
         }
 
-        return $this->advanceFindings(
-            $active,
-            'rate_of_change',
-            ['rapid_change', 'slow_change', 'increasing_rate', 'decreasing_rate'],
-            $datetime,
-        );
+        return $active;
     }
 
     public function getState(): array

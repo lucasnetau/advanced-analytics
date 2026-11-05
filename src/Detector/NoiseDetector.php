@@ -51,10 +51,23 @@ class NoiseDetector implements DetectorInterface
 
     public function process(FeatureVector $features): array
     {
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features),
+            'noise',
+            ['noise_high', 'noise_increasing'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $noise = $features->getValue(Feature::NOISE);
         $stdDev24h = $features->getValue(Feature::STDDEV_24H);
@@ -95,7 +108,7 @@ class NoiseDetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings($active, 'noise', ['noise_high', 'noise_increasing'], $datetime);
+        return $active;
     }
 
     public function getState(): array { return ['findingState' => $this->findingStateToArray()]; }

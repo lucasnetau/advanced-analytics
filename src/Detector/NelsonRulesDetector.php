@@ -72,10 +72,18 @@ class NelsonRulesDetector implements DetectorInterface
             return [];
         }
 
-        return $this->evaluate($features);
+        return $this->advanceFindings($this->detect($features), 'nelson', self::TRACKED, $features->getDatetime());
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $mean = $features->getValue(Feature::MEAN_24H);
         $stdDev = $features->getValue(Feature::STDDEV_24H);
@@ -112,7 +120,7 @@ class NelsonRulesDetector implements DetectorInterface
             }
         }
 
-        return $this->advanceFindings($active, 'nelson', self::TRACKED, $datetime);
+        return $active;
     }
 
     public function getState(): array

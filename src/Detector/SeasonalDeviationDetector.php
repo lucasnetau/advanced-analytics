@@ -97,7 +97,12 @@ class SeasonalDeviationDetector implements DetectorInterface
             $this->buckets[$hour] = $bucket;
         }
 
-        return $findings;
+        return $this->advanceFindings(
+            $findings,
+            'seasonal',
+            ['seasonal_deviation_high', 'seasonal_deviation_low'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
@@ -120,7 +125,7 @@ class SeasonalDeviationDetector implements DetectorInterface
         $bucket = $this->buckets[$hour] ?? null;
 
         if ($bucket === null || $bucket['n'] < $this->minBucketSamples) {
-            return $this->advanceFindings([], 'seasonal', ['seasonal_deviation_high', 'seasonal_deviation_low'], $datetime);
+            return [];
         }
 
         $mean = $bucket['sum'] / $bucket['n'];
@@ -136,12 +141,7 @@ class SeasonalDeviationDetector implements DetectorInterface
             $active[] = $this->finding('seasonal_deviation_low', $raw, $mean, $sd, $z, $datetime);
         }
 
-        return $this->advanceFindings(
-            $active,
-            'seasonal',
-            ['seasonal_deviation_high', 'seasonal_deviation_low'],
-            $datetime,
-        );
+        return $active;
     }
 
     private function finding(string $name, float $raw, float $mean, float $sd, float $z, string $datetime): AnalyticalFinding

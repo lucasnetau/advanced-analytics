@@ -19,6 +19,7 @@ readonly class AnalyticalFinding
 {
     /**
      * @param Evidence[] $evidence
+     * @param array<string, mixed> $context transition provenance (previous_state, cause, ...)
      */
     public function __construct(
         private string $detector,
@@ -30,6 +31,7 @@ readonly class AnalyticalFinding
         private int $severity = 0,
         private string $datetime = '',
         private bool $conditionActive = true,
+        private array $context = [],
     ) {}
 
     public function getDetector(): string
@@ -80,6 +82,14 @@ readonly class AnalyticalFinding
         return $this->conditionActive;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    public function getContext(): array
+    {
+        return $this->context;
+    }
+
     public function withState(FindingState $state): self
     {
         return new self(
@@ -92,6 +102,26 @@ readonly class AnalyticalFinding
             severity: $this->severity,
             datetime: $this->datetime,
             conditionActive: $this->conditionActive,
+            context: $this->context,
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    public function withContext(array $context): self
+    {
+        return new self(
+            detector: $this->detector,
+            finding: $this->finding,
+            state: $this->state,
+            certainty: $this->certainty,
+            strength: $this->strength,
+            evidence: $this->evidence,
+            severity: $this->severity,
+            datetime: $this->datetime,
+            conditionActive: $this->conditionActive,
+            context: $context,
         );
     }
 
@@ -112,6 +142,7 @@ readonly class AnalyticalFinding
             'severity' => $this->severity,
             'datetime' => $this->datetime,
             'conditionActive' => $this->conditionActive,
+            'context' => $this->context,
         ];
     }
 }

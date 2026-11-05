@@ -14,6 +14,7 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Tests;
 
 use EdgeTelemetrics\AdvancedAnalytics\Detector\CUSUMDetector;
 use EdgeTelemetrics\AdvancedAnalytics\FeatureCalculator;
+use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -80,5 +81,37 @@ class CusumDetectorTest extends TestCase
 
         $pending = self::assertFinding($findings, 'positive_cusum:pending');
         $this->assertGreaterThan(0.0, $pending->getStrength());
+    }
+
+    #[Test]
+    public function evidenceIdentifiesAccumulatorAsCusumNotRawTemperature(): void
+    {
+        $calc = new FeatureCalculator();
+        $detector = new CUSUMDetector();
+        $findings = self::feedMeasurements($calc, $detector, self::buildMeasurements());
+
+        $positive = self::assertFinding($findings, 'positive_cusum:pending');
+        $evidence = $positive->getEvidence()[0];
+
+        self::assertSame(Feature::CUSUM, $evidence->getFeature());
+        self::assertSame('positive', $evidence->getContext()['direction']);
+        self::assertNotSame(
+            $evidence->getObserved(),
+            $positive->getEvidence()[0]->getExpected(),
+            'Accumulator must not be reported as the raw reading',
+        );
+    }
+
+    #[Test]
+    public function negativeEvidenceIsLabelledWithDirection(): void
+    {
+        $calc = new FeatureCalculator();
+        $detector = new CUSUMDetector();
+        $findings = self::feedMeasurements($calc, $detector, self::buildMeasurements());
+
+        $negative = self::assertFinding($findings, 'negative_cusum:pending');
+
+        self::assertSame(Feature::CUSUM, $negative->getEvidence()[0]->getFeature());
+        self::assertSame('negative', $negative->getEvidence()[0]->getContext()['direction']);
     }
 }

@@ -89,16 +89,31 @@ class OscillationDetector implements DetectorInterface
             $this->buffer = array_slice($this->buffer, -$this->windowSize);
         }
 
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features) ?? [],
+            'oscillation',
+            ['oscillation_active'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features) ?? [];
+    }
+
+    /**
+     * Null means "not enough history to judge yet" — no lifecycle transition.
+     *
+     * @return AnalyticalFinding[]|null
+     */
+    private function detect(FeatureVector $features): ?array
     {
         $stddev = $features->getValue(Feature::STDDEV);
         $datetime = $features->getDatetime();
 
         if (count($this->buffer) < $this->minReversals * 2) {
-            return [];
+            return null;
         }
 
         $stddev = $stddev !== null ? (float)$stddev : 0.0;
@@ -128,20 +143,20 @@ class OscillationDetector implements DetectorInterface
         }
 
         if ($reversals < $this->minReversals) {
-            return $this->advanceFindings([], 'oscillation', ['oscillation_active'], $datetime);
+            return [];
         }
 
         // Measure amplitude
         $allExtrema = array_merge($peaks, $troughs);
         if (count($allExtrema) < 2) {
-            return $this->advanceFindings([], 'oscillation', ['oscillation_active'], $datetime);
+            return [];
         }
 
         $amplitude = max($allExtrema) - min($allExtrema);
         $amplitudeRatio = $stddev > 0.0 ? $amplitude / $stddev : 0.0;
 
         if ($amplitudeRatio < $this->minAmplitudeRatio) {
-            return $this->advanceFindings([], 'oscillation', ['oscillation_active'], $datetime);
+            return [];
         }
 
         // Measure average period (seconds between reversals)
@@ -169,12 +184,7 @@ class OscillationDetector implements DetectorInterface
             conditionActive: true,
         );
 
-        return $this->advanceFindings(
-            $active,
-            'oscillation',
-            ['oscillation_active'],
-            $datetime,
-        );
+        return $active;
     }
 
     public function getState(): array

@@ -14,6 +14,7 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
 
 use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
 use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Features\LevelSignal;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
@@ -79,22 +80,28 @@ class CUSUMDetector implements DetectorInterface
         $this->positiveCusum = max(0.0, $this->positiveCusum + $rawMinusTarget - $allowance);
         $this->negativeCusum = max(0.0, $this->negativeCusum - $rawMinusTarget - $allowance);
 
-        return $this->evaluate($features);
+        return $this->advanceFindings($this->detect($features), 'cusum', ['positive_cusum', 'negative_cusum'], $features->getDatetime());
     }
 
     public function evaluate(FeatureVector $features): array
     {
-        $mean = $features->getValue(Feature::MEAN_24H);
-        $stdDev = $features->getValue(Feature::STDDEV_24H);
+        return $this->detect($features);
+    }
 
-        if ($mean === null || $stdDev === null) {
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
+    {
+        $signal = LevelSignal::fromVector($features);
+        if ($signal === null) {
             return [];
         }
 
-        $stdDev = (float)$stdDev;
+        $mean = $signal->mean;
+        $stdDev = $signal->stdDev;
         $threshold = $this->thresholdFactor * $stdDev;
         $datetime = $features->getDatetime();
-        $mean = (float)$mean;
         $active = [];
 
         if ($this->positiveCusum > $threshold) {
@@ -102,7 +109,7 @@ class CUSUMDetector implements DetectorInterface
             $active[] = new AnalyticalFinding(
                 detector: 'cusum', finding: 'positive_cusum', state: FindingState::PENDING,
                 certainty: 1.0, strength: min(1.0, max(0.0, (float)round($excess / 5.0, 2))),
-                evidence: [new Evidence(Feature::RAW, $this->positiveCusum, $mean, $threshold)],
+                evidence: [new Evidence(Feature::CUSUM, $this->positiveCusum, $mean, $threshold, context: ['direction' => 'positive'])],
                 severity: $this->positiveCusum > $threshold * 1.5 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
             );
@@ -113,13 +120,13 @@ class CUSUMDetector implements DetectorInterface
             $active[] = new AnalyticalFinding(
                 detector: 'cusum', finding: 'negative_cusum', state: FindingState::PENDING,
                 certainty: 1.0, strength: min(1.0, max(0.0, (float)round($excess / 5.0, 2))),
-                evidence: [new Evidence(Feature::RAW, $this->negativeCusum, $mean, $threshold)],
+                evidence: [new Evidence(Feature::CUSUM, $this->negativeCusum, $mean, $threshold, context: ['direction' => 'negative'])],
                 severity: $this->negativeCusum > $threshold * 1.5 ? 2 : 1,
                 datetime: $datetime, conditionActive: true,
             );
         }
 
-        return $this->advanceFindings($active, 'cusum', ['positive_cusum', 'negative_cusum'], $datetime);
+        return $active;
     }
 
     public function getState(): array

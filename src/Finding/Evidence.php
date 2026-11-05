@@ -20,6 +20,9 @@ use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
  */
 readonly class Evidence
 {
+    /**
+     * @param array<string, mixed>|null $context optional provenance (side, duration_s, model version, ...)
+     */
     public function __construct(
         private Feature $feature,
         private float|int $observed,
@@ -27,6 +30,7 @@ readonly class Evidence
         private float|int|null $threshold = null,
         private float $weight = 1.0,
         private ?string $units = null,
+        private ?array $context = null,
     ) {}
 
     public function getFeature(): Feature
@@ -60,6 +64,14 @@ readonly class Evidence
     }
 
     /**
+     * @return array<string, mixed>|null
+     */
+    public function getContext(): ?array
+    {
+        return $this->context;
+    }
+
+    /**
      * Serialize for JSON storage in evidence JSONB column.
      *
      * @return array<string, mixed>
@@ -73,6 +85,7 @@ readonly class Evidence
             'threshold' => $this->threshold,
             'weight' => $this->weight,
             'units' => $this->units,
+            'context' => $this->context,
         ];
     }
 
@@ -88,6 +101,7 @@ readonly class Evidence
             threshold: $data['threshold'] ?? null,
             weight: $data['weight'] ?? 1.0,
             units: $data['units'] ?? null,
+            context: $data['context'] ?? null,
         );
     }
 }

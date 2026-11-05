@@ -26,8 +26,12 @@ use function round;
 /**
  * Time outside band detector — measures duration a parameter remains outside its operating band.
  *
- * Tracks elapsed time while RAW is outside [lowerLimit, upperLimit].
- * Severity increases with duration.
+ * Upper and lower excursions are tracked as independent episodes: re-entering
+ * the band resets that side's timer, so a later excursion can never inherit the
+ * duration or severity of an earlier unrelated one. Limits are nullable, so a
+ * one-sided band (e.g. upper-only fridge limit) is expressible.
+ *
+ * Severity increases with the duration of the current episode.
  */
 class TimeOutsideBandDetector implements DetectorInterface
 {
@@ -36,17 +40,22 @@ class TimeOutsideBandDetector implements DetectorInterface
     const float DEFAULT_DURATION_WARNING = 300.0;
     const float DEFAULT_DURATION_CRITICAL = 1800.0;
 
-    protected float $lowerLimit;
-    protected float $upperLimit;
+    protected ?float $lowerLimit;
+    protected ?float $upperLimit;
     protected float $durationWarning;
     protected float $durationCritical;
 
-    protected ?string $exceedStart = null;
-    protected ?float $exceedValue = null;
+    protected ?string $upperStart = null;
+    protected ?float $upperValue = null;
+    protected ?string $lowerStart = null;
+    protected ?float $lowerValue = null;
+
+    /** @var string|null legacy single-excursion start, side unknown until the next value */
+    protected ?string $legacyExceedStart = null;
 
     public function __construct(
-        float $lowerLimit,
-        float $upperLimit,
+        ?float $lowerLimit,
+        ?float $upperLimit,
         float $durationWarning = self::DEFAULT_DURATION_WARNING,
         float $durationCritical = self::DEFAULT_DURATION_CRITICAL,
     ) {
@@ -69,10 +78,21 @@ class TimeOutsideBandDetector implements DetectorInterface
 
     public function process(FeatureVector $features): array
     {
-        return $this->evaluate($features);
+        $active = $this->detect($features);
+        $datetime = $features->getDatetime();
+
+        return $this->advanceFindings($active, 'time_outside_band', ['band_exceeded'], $datetime);
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $raw = $features->getValue(Feature::RAW);
         if ($raw === null) {
@@ -81,47 +101,71 @@ class TimeOutsideBandDetector implements DetectorInterface
 
         $raw = (float)$raw;
         $datetime = $features->getDatetime();
-        $active = [];
 
-        $outside = $raw < $this->lowerLimit || $raw > $this->upperLimit;
+        $below = $this->lowerLimit !== null && $raw < $this->lowerLimit;
+        $above = $this->upperLimit !== null && $raw > $this->upperLimit;
 
-        if ($outside) {
-            if ($this->exceedStart === null) {
-                $this->exceedStart = $datetime;
-                $this->exceedValue = $raw;
-            }
-
-            $duration = $this->elapsedSeconds($this->exceedStart, $datetime);
-            $limit = $raw < $this->lowerLimit ? $this->lowerLimit : $this->upperLimit;
-
-            $severity = 0;
-            if ($duration > $this->durationCritical) {
-                $severity = 2;
-            } elseif ($duration > $this->durationWarning) {
-                $severity = 1;
-            }
-
-            $active[] = new AnalyticalFinding(
-                detector: 'time_outside_band',
-                finding: 'band_exceeded',
-                state: FindingState::PENDING,
-                certainty: 1.0,
-                strength: min(1.0, (float)round($duration / $this->durationCritical, 2)),
-                evidence: [
-                    new Evidence(Feature::RAW, $raw, $limit, $limit),
-                ],
-                severity: $severity,
-                datetime: $datetime,
-                conditionActive: true,
-            );
+        if (!$below && !$above) {
+        $this->upperStart = null;
+        $this->upperValue = null;
+        $this->lowerStart = null;
+        $this->lowerValue = null;
+        $this->legacyExceedStart = null;
+        return [];
         }
 
-        return $this->advanceFindings(
-            $active,
-            'time_outside_band',
-            ['band_exceeded'],
-            $datetime,
-        );
+        $side = $below ? 'lower' : 'upper';
+        $limit = $below ? $this->lowerLimit : $this->upperLimit;
+
+        if ($below) {
+            $this->upperStart = null;
+            $this->upperValue = null;
+            $this->lowerStart ??= $this->adoptLegacyStart($datetime);
+            $this->lowerValue ??= $raw;
+        } else {
+            $this->lowerStart = null;
+            $this->lowerValue = null;
+            $this->upperStart ??= $this->adoptLegacyStart($datetime);
+            $this->upperValue ??= $raw;
+        }
+
+        $start = $below ? $this->lowerStart : $this->upperStart;
+        $duration = $this->elapsedSeconds((string)$start, $datetime);
+
+        $severity = 0;
+        if ($duration > $this->durationCritical) {
+            $severity = 2;
+        } elseif ($duration > $this->durationWarning) {
+            $severity = 1;
+        }
+
+        return [new AnalyticalFinding(
+            detector: 'time_outside_band',
+            finding: 'band_exceeded',
+            state: FindingState::PENDING,
+            certainty: 1.0,
+            strength: min(1.0, (float)round($duration / $this->durationCritical, 2)),
+            evidence: [
+                new Evidence(Feature::RAW, $raw, $limit, $limit, context: [
+                    'side' => $side,
+                    'duration_s' => $duration,
+                    'exceedance' => round(abs($raw - (float)$limit), 6),
+                ]),
+            ],
+            severity: $severity,
+            datetime: $datetime,
+            conditionActive: true,
+        )];
+    }
+
+    private function adoptLegacyStart(string $datetime): string
+    {
+        if ($this->legacyExceedStart !== null) {
+            $start = $this->legacyExceedStart;
+            $this->legacyExceedStart = null;
+            return $start;
+        }
+        return $datetime;
     }
 
     private function elapsedSeconds(string $start, string $end): float
@@ -133,16 +177,26 @@ class TimeOutsideBandDetector implements DetectorInterface
     public function getState(): array
     {
         return [
-            'exceedStart' => $this->exceedStart,
-            'exceedValue' => $this->exceedValue,
+            'upperStart' => $this->upperStart,
+            'upperValue' => $this->upperValue,
+            'lowerStart' => $this->lowerStart,
+            'lowerValue' => $this->lowerValue,
             'findingState' => $this->findingStateToArray(),
         ];
     }
 
     public function restoreState(array $state): void
     {
-        $this->exceedStart = $state['exceedStart'] ?? null;
-        $this->exceedValue = $state['exceedValue'] ?? null;
+        $this->upperStart = $state['upperStart'] ?? null;
+        $this->upperValue = $state['upperValue'] ?? null;
+        $this->lowerStart = $state['lowerStart'] ?? null;
+        $this->lowerValue = $state['lowerValue'] ?? null;
+        $this->legacyExceedStart = null;
+
+        if ($this->upperStart === null && $this->lowerStart === null && isset($state['exceedStart'])) {
+            $this->legacyExceedStart = (string)$state['exceedStart'];
+        }
+
         $this->restoreFindingState($state['findingState'] ?? []);
     }
 }

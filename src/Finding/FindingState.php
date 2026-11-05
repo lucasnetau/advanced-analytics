@@ -64,33 +64,75 @@ enum FindingState: string
     /**
      * Determine the next state given whether the detector is still firing.
      *
-     * @param bool $conditionActive  whether the detector condition is currently met
-     * @param int  $evaluationCount  how many consecutive evaluations in current state
+     * @param bool $conditionActive   whether the detector condition is currently met
+     * @param int  $evaluationCount   how many consecutive evaluations in current state
+     * @param float|null $elapsedSeconds how long the current state has been held
      */
-    public function next(bool $conditionActive, int $evaluationCount = 1): self
-    {
+    public function next(
+        bool $conditionActive,
+        int $evaluationCount = 1,
+        ?FindingPolicy $policy = null,
+        ?float $elapsedSeconds = null,
+    ): self {
+        $promoteSeconds = $policy === null ? null : $policy->promoteAfterSeconds;
+        $confirmSeconds = $policy === null ? null : $policy->confirmAfterSeconds;
+        $clearSeconds = $policy === null ? null : $policy->clearAfterSeconds;
+
+        $promoted = self::thresholdMet(
+            $promoteSeconds,
+            $elapsedSeconds,
+            $evaluationCount,
+            $policy === null ? 3 : $policy->promoteAfterEvaluations,
+        );
+        $confirmed = self::thresholdMet(
+            $confirmSeconds,
+            $elapsedSeconds,
+            $evaluationCount,
+            $policy === null ? 10 : $policy->confirmAfterEvaluations,
+        );
+        $cleared = self::thresholdMet(
+            $clearSeconds,
+            $elapsedSeconds,
+            $evaluationCount,
+            $policy === null ? 3 : $policy->clearAfterEvaluations,
+        );
+
         return match ($this) {
             self::UNKNOWN => $conditionActive ? self::PENDING : self::UNKNOWN,
 
             self::PENDING => $conditionActive
-                ? ($evaluationCount >= 3 ? self::ACTIVE : self::PENDING)
+                ? ($promoted ? self::ACTIVE : self::PENDING)
                 : self::CLEARED,
 
             self::ACTIVE => $conditionActive
-                ? ($evaluationCount >= 10 ? self::CONFIRMED : self::ACTIVE)
+                ? ($confirmed ? self::CONFIRMED : self::ACTIVE)
                 : self::RECOVERING,
 
-            self::CONFIRMED => $conditionActive
-                ? self::CONFIRMED
-                : self::RECOVERING,
+            self::CONFIRMED  => $conditionActive ? self::CONFIRMED : self::RECOVERING,
 
             self::RECOVERING => $conditionActive
                 ? self::ACTIVE
-                : ($evaluationCount >= 3 ? self::CLEARED : self::RECOVERING),
+                : ($cleared ? self::CLEARED : self::RECOVERING),
 
             self::CLEARED => $conditionActive ? self::PENDING : self::CLEARED,
 
             self::ARCHIVED => $conditionActive ? self::PENDING : self::ARCHIVED,
         };
+    }
+
+    /**
+     * Duration wins when the policy states one and the stream carries
+     * timestamps; otherwise the evaluation count decides.
+     */
+    private static function thresholdMet(
+        ?float $afterSeconds,
+        ?float $elapsedSeconds,
+        int $evaluationCount,
+        int $afterEvaluations,
+    ): bool {
+        if ($afterSeconds !== null && $elapsedSeconds !== null) {
+            return $elapsedSeconds >= $afterSeconds;
+        }
+        return $evaluationCount >= $afterEvaluations;
     }
 }

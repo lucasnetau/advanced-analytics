@@ -50,6 +50,17 @@ enum Feature: string
     case EWMA = 'ewma';
     case CUSUM = 'cusum';
 
+    // Cycle / phase model
+    case RESIDUAL = 'residual';
+    case RESIDUAL_SCALE = 'residual_scale';
+    case CYCLE_PERIOD = 'cycle_period';
+    case CYCLE_PHASE = 'cycle_phase';
+    case CYCLE_CONFIDENCE = 'cycle_confidence';
+
+    // Stream state
+    case WARMUP = 'warmup';
+    case GAP_RESET = 'gap_reset';
+
     // SPC control limits
     case CONTROL_LIMIT_UPPER = 'control_limit_upper';
     case CONTROL_LIMIT_LOWER = 'control_limit_lower';

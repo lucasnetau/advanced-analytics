@@ -80,75 +80,97 @@ class SpikeDetector implements DetectorInterface
             $this->buffer = array_slice($this->buffer, -self::BUFFER_SIZE);
         }
 
-        return $this->evaluate($features);
+        $active = $this->detect($features);
+        $this->pendingSpike = null;
+        $this->rememberCandidate($features);
+
+        return $this->advanceFindings(
+            $active,
+            'spike',
+            ['positive_spike', 'negative_spike'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
     {
-        $raw = $features->getValue(Feature::RAW);
-        $derivative = $features->getValue(Feature::DERIVATIVE);
+        return $this->detect($features);
+    }
 
-        if ($raw === null) {
+    /**
+     * A pending spike is confirmed when the value moved back toward the mean.
+     *
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
+    {
+        $raw = $features->getValue(Feature::RAW);
+
+        if ($raw === null || $this->pendingSpike === null) {
             return [];
         }
 
         $raw = (float)$raw;
+        $pending = $this->pendingSpike;
+        $pendingValue = $pending['value'];
+        $pendingMean = $pending['mean'];
+        $direction = $pending['direction'];
+
+        $movedBack = $direction > 0 ? $raw < $pendingValue : $raw > $pendingValue;
+        $nearMean = abs($raw - $pendingMean) < abs($pendingValue - $pendingMean) * 0.7;
+
+        if (!$movedBack || !$nearMean) {
+            return [];
+        }
+
+        $excess = abs($pendingValue - $pendingMean) / max(FeatureCalculator::calculateStdDev($this->buffer, 6) ?? 0.0, 0.001);
+
+        return [new AnalyticalFinding(
+            detector: 'spike',
+            finding: $direction > 0 ? 'positive_spike' : 'negative_spike',
+            state: FindingState::PENDING, certainty: 1.0,
+            strength: min(1.0, (float)round($excess / 10.0, 2)),
+            evidence: [new Evidence(Feature::RAW, $pendingValue, $pendingMean, $pendingMean + $direction * abs($pendingValue - $pendingMean))],
+            severity: $excess > 5.0 ? 2 : 1,
+            datetime: $pending['datetime'], conditionActive: true,
+        )];
+    }
+
+    private function rememberCandidate(FeatureVector $features): void
+    {
+        $raw = $features->getValue(Feature::RAW);
+        if ($raw === null || count($this->buffer) < self::BUFFER_SIZE) {
+            return;
+        }
+
+        $raw = (float)$raw;
+        $derivative = $features->getValue(Feature::DERIVATIVE);
         $derivative = $derivative !== null ? (float)$derivative : 0.0;
-        $active = [];
-        $datetime = $features->getDatetime();
 
-        // Confirm pending spike
-        if ($this->pendingSpike !== null) {
-            $pending = $this->pendingSpike;
-            $this->pendingSpike = null;
+        $prevBuffer = array_slice($this->buffer, 0, -1);
+        $prevMean = array_sum($prevBuffer) / count($prevBuffer);
+        $stdDev = FeatureCalculator::calculateStdDev($this->buffer, 6) ?? 0.0;
 
-            $pendingValue = $pending['value'];
-            $pendingMean = $pending['mean'];
-            $direction = $pending['direction'];
-
-            $movedBack = $direction > 0 ? $raw < $pendingValue : $raw > $pendingValue;
-            $nearMean = abs($raw - $pendingMean) < abs($pendingValue - $pendingMean) * 0.7;
-
-            if ($movedBack && $nearMean) {
-                $excess = abs($pendingValue - $pendingMean) / max(FeatureCalculator::calculateStdDev($this->buffer, 6) ?? 0.0, 0.001);
-                $active[] = new AnalyticalFinding(
-                    detector: 'spike',
-                    finding: $direction > 0 ? 'positive_spike' : 'negative_spike',
-                    state: FindingState::PENDING, certainty: 1.0,
-                    strength: min(1.0, (float)round($excess / 10.0, 2)),
-                    evidence: [new Evidence(Feature::RAW, $pendingValue, $pendingMean, $pendingMean + $direction * abs($pendingValue - $pendingMean))],
-                    severity: $excess > 5.0 ? 2 : 1,
-                    datetime: $pending['datetime'], conditionActive: true,
-                );
-            }
+        if ($stdDev <= 0) {
+            return;
         }
 
-        // Check if current value is a potential spike
-        if (count($this->buffer) >= self::BUFFER_SIZE) {
-            $prevBuffer = array_slice($this->buffer, 0, -1);
-            $prevMean = array_sum($prevBuffer) / count($prevBuffer);
-            $stdDev = FeatureCalculator::calculateStdDev($this->buffer, 6) ?? 0.0;
-
-            if ($stdDev > 0) {
-                $deviation = ($raw - $prevMean) / $stdDev;
-
-                if (abs($deviation) >= $this->spikeThreshold) {
-                    $expectedDir = $deviation > 0 ? 1 : -1;
-                    $derivativeMatches = ($derivative > 0 && $expectedDir > 0) || ($derivative < 0 && $expectedDir < 0);
-
-                    if ($derivativeMatches || abs($derivative) > $this->derivativeThreshold) {
-                        $this->pendingSpike = [
-                            'direction' => $expectedDir,
-                            'value' => $raw,
-                            'mean' => $prevMean,
-                            'datetime' => $datetime,
-                        ];
-                    }
-                }
-            }
+        $deviation = ($raw - $prevMean) / $stdDev;
+        if (abs($deviation) < $this->spikeThreshold) {
+            return;
         }
 
-        return $this->advanceFindings($active, 'spike', ['positive_spike', 'negative_spike'], $datetime);
+        $expectedDir = $deviation > 0 ? 1 : -1;
+        $derivativeMatches = ($derivative > 0 && $expectedDir > 0) || ($derivative < 0 && $expectedDir < 0);
+
+        if ($derivativeMatches || abs($derivative) > $this->derivativeThreshold) {
+            $this->pendingSpike = [
+                'direction' => $expectedDir,
+                'value' => $raw,
+                'mean' => $prevMean,
+                'datetime' => $features->getDatetime(),
+            ];
+        }
     }
 
     public function getState(): array

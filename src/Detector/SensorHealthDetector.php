@@ -134,10 +134,23 @@ class SensorHealthDetector implements DetectorInterface
         }
         $this->prevDatetime = $datetime;
 
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features),
+            'health',
+            ['sample_gap', 'flatline', 'sensor_stuck', 'signal_saturated', 'resolution_loss'],
+            $datetime,
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $raw = $features->getValue(Feature::RAW);
         if ($raw === null) {
@@ -220,12 +233,7 @@ class SensorHealthDetector implements DetectorInterface
         }
         $this->resolutionLossActive = $resolutionLoss;
 
-        return $this->advanceFindings(
-            $active,
-            'health',
-            ['sample_gap', 'flatline', 'sensor_stuck', 'signal_saturated', 'resolution_loss'],
-            $datetime,
-        );
+        return $active;
     }
 
     /**

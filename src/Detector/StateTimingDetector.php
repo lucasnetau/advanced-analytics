@@ -103,10 +103,23 @@ class StateTimingDetector implements DetectorInterface
             ));
         }
 
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features),
+            'state_timing',
+            ['state_timeout', 'rapid_transitions'],
+            $datetime,
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         if ($this->currentState === null || $this->stateEntry === null) {
             return [];
@@ -140,12 +153,7 @@ class StateTimingDetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings(
-            $active,
-            'state_timing',
-            ['state_timeout', 'rapid_transitions'],
-            $datetime,
-        );
+        return $active;
     }
 
     private function seconds(string $datetime): float

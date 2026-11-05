@@ -49,10 +49,23 @@ class ForecastResidualDetector implements DetectorInterface
 
     public function process(FeatureVector $features): array
     {
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features),
+            'forecast',
+            ['forecast_deviation_high', 'forecast_deviation_low'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $raw = $features->getValue(Feature::RAW);
         $slope = $features->getValue(Feature::REGRESSION_SLOPE);
@@ -72,7 +85,8 @@ class ForecastResidualDetector implements DetectorInterface
             return [];
         }
 
-        $forecast = $mean + $slope;
+        $interval = $features->getValue(Feature::SAMPLE_INTERVAL);
+        $forecast = $mean + $slope * ($interval !== null ? (float)$interval : 1.0);
         $residualStdDev = ($raw - $forecast) / $stdDev;
         $datetime = $features->getDatetime();
         $active = [];
@@ -99,7 +113,7 @@ class ForecastResidualDetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings($active, 'forecast', ['forecast_deviation_high', 'forecast_deviation_low'], $datetime);
+        return $active;
     }
 
     public function getState(): array { return ['findingState' => $this->findingStateToArray()]; }

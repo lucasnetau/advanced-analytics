@@ -128,11 +128,14 @@ class FeatureVector
     /**
      * Convert to array with full metadata (for evidence storage).
      *
-     * @return array<string, array{value: mixed, quality: string, source: string, timestamp: string}>
+     * @return array<string, mixed>
      */
     public function toMetadataArray(): array
     {
-        $data = [];
+        $data = [
+            'sensor_id' => $this->sensorId,
+            'datetime' => $this->datetime,
+        ];
         foreach ($this->features as $key => $fv) {
             $data[$key] = $fv->toArray();
         }

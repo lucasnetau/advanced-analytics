@@ -14,6 +14,7 @@ namespace EdgeTelemetrics\AdvancedAnalytics\Detector;
 
 use EdgeTelemetrics\AdvancedAnalytics\Features\Feature;
 use EdgeTelemetrics\AdvancedAnalytics\Features\FeatureVector;
+use EdgeTelemetrics\AdvancedAnalytics\Stats;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\AnalyticalFinding;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\Evidence;
 use EdgeTelemetrics\AdvancedAnalytics\Finding\FindingState;
@@ -76,10 +77,35 @@ class StabilityDetector implements DetectorInterface
 
     public function process(FeatureVector $features): array
     {
-        return $this->evaluate($features);
+        $metrics = $this->classify($features);
+
+        if ($metrics !== null) {
+            if ($metrics['stable']) {
+                $this->stableCount++;
+                $this->unstableCount = 0;
+            } elseif ($metrics['unstable']) {
+                $this->unstableCount++;
+                $this->stableCount = 0;
+            }
+        }
+
+        return $this->advanceFindings(
+            $this->detect($features, $metrics),
+            'stability',
+            ['stable', 'unstable'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features, $this->classify($features));
+    }
+
+    /**
+     * @return array{stable: bool, unstable: bool, derivMagnitude: float, noiseRatio: float, r2: float}|null
+     */
+    private function classify(FeatureVector $features): ?array
     {
         $stddev = $features->getValue(Feature::STDDEV);
         $derivative = $features->getValue(Feature::DERIVATIVE);
@@ -88,36 +114,43 @@ class StabilityDetector implements DetectorInterface
         $stddev24h = $features->getValue(Feature::STDDEV_24H);
 
         if ($stddev === null || $derivative === null || $r2 === null) {
-            return [];
+            return null;
         }
 
         $stddev = (float)$stddev;
-        $derivative = (float)$derivative;
         $r2 = (float)$r2;
-        $datetime = $features->getDatetime();
-
+        $derivative = Stats::normalizeRate((float)$derivative, $features->getValue(Feature::SAMPLE_INTERVAL));
         $derivMagnitude = $stddev > 0.0 ? abs($derivative) / $stddev : 0.0;
         $noiseRatio = ($noise !== null && $stddev24h !== null && (float)$stddev24h > 0.0)
             ? (float)$noise / (float)$stddev24h
             : 1.0;
 
-        $isStable = $derivMagnitude < $this->derivativeFactorThreshold
-            && $r2 < $this->r2StableThreshold
-            && $noiseRatio < $this->stddevRatioUnstable;
+        return [
+            'stable' => $derivMagnitude < $this->derivativeFactorThreshold
+                && $r2 < $this->r2StableThreshold
+                && $noiseRatio < $this->stddevRatioUnstable,
+            'unstable' => $r2 >= $this->r2UnstableThreshold
+                || $derivMagnitude > $this->derivativeFactorThreshold * 2
+                || $noiseRatio > $this->stddevRatioUnstable,
+            'derivMagnitude' => $derivMagnitude,
+            'noiseRatio' => $noiseRatio,
+            'r2' => $r2,
+        ];
+    }
 
-        $isUnstable = $r2 >= $this->r2UnstableThreshold
-            || $derivMagnitude > $this->derivativeFactorThreshold * 2
-            || $noiseRatio > $this->stddevRatioUnstable;
-
-        if ($isStable) {
-            $this->stableCount++;
-            $this->unstableCount = 0;
-        } elseif ($isUnstable) {
-            $this->unstableCount++;
-            $this->stableCount = 0;
-        } else {
-            // Neutral zone — don't increment either counter
+    /**
+     * @param array{stable: bool, unstable: bool, derivMagnitude: float, noiseRatio: float, r2: float}|null $metrics
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features, ?array $metrics): array
+    {
+        if ($metrics === null) {
+            return [];
         }
+
+        $derivMagnitude = $metrics['derivMagnitude'];
+        $r2 = $metrics['r2'];
+        $datetime = $features->getDatetime();
 
         $active = [];
 
@@ -155,12 +188,7 @@ class StabilityDetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings(
-            $active,
-            'stability',
-            ['stable', 'unstable'],
-            $datetime,
-        );
+        return $active;
     }
 
     public function getState(): array

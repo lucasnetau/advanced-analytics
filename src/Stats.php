@@ -31,6 +31,9 @@ use function round;
  */
 class Stats
 {
+    /** Cadence the fixed rate thresholds were originally calibrated against. */
+    const float NOMINAL_SAMPLE_SECONDS = 60.0;
+
     // ── Nelson Control Rules ──────────────────────────────────────────
 
     const int NELSON_WINDOW_SIZE = 20;
@@ -320,6 +323,27 @@ class Stats
             if ($values[$i] == $last) { $count++; } else { break; }
         }
         return $count;
+    }
+
+    /**
+     * Rescale a per-second rate onto the "per nominal sample" basis that the
+     * existing detector thresholds were calibrated on.
+     *
+     * The canonical time-aware API reports slopes and derivatives per second;
+     * legacy sample mode reports them per sample. Detectors that compare against
+     * fixed thresholds need one common basis, otherwise a 60s and a 120s stream
+     * score the same physical change differently. Converting with the nominal
+     * interval (not the observed one) keeps the score physical: a 549s gap does
+     * not inflate it the way a per-sample conversion would.
+     *
+     * A null interval means sample mode, where the value is already per sample.
+     */
+    public static function normalizeRate(
+        float $rate,
+        float|int|null $sampleInterval,
+        float $nominalSeconds = self::NOMINAL_SAMPLE_SECONDS,
+    ): float {
+        return $sampleInterval === null ? $rate : $rate * $nominalSeconds;
     }
 
     /**

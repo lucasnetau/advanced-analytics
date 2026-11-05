@@ -67,10 +67,23 @@ class TrendDetector implements DetectorInterface
             $this->directions = array_slice($this->directions, -self::DIRECTION_WINDOW);
         }
 
-        return $this->evaluate($features);
+        return $this->advanceFindings(
+            $this->detect($features),
+            'trend',
+            ['trending_up', 'trending_down', 'stable_trend'],
+            $features->getDatetime(),
+        );
     }
 
     public function evaluate(FeatureVector $features): array
+    {
+        return $this->detect($features);
+    }
+
+    /**
+     * @return AnalyticalFinding[]
+     */
+    private function detect(FeatureVector $features): array
     {
         $slope = $features->getValue(Feature::REGRESSION_SLOPE);
         $r2 = $features->getValue(Feature::REGRESSION_R2);
@@ -80,7 +93,7 @@ class TrendDetector implements DetectorInterface
             return [];
         }
 
-        $slope = (float)$slope;
+        $slope = Stats::normalizeRate((float)$slope, $features->getValue(Feature::SAMPLE_INTERVAL));
         $r2 = (float)$r2;
         $stdDev = $stdDev !== null ? (float)$stdDev : 1.0;
         $normSlope = $stdDev > 0.0 ? $slope / $stdDev : 0.0;
@@ -118,7 +131,7 @@ class TrendDetector implements DetectorInterface
             );
         }
 
-        return $this->advanceFindings($active, 'trend', ['trending_up', 'trending_down', 'stable_trend'], $datetime);
+        return $active;
     }
 
     public function getState(): array
